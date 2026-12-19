@@ -1,0 +1,648 @@
+import {
+  Prisma,
+  type AssetEventType,
+  type ScheduleCadence,
+} from "@/generated/prisma/client";
+import { ApiError } from "@/lib/api";
+import { writeAuditLog } from "@/lib/audit";
+import { db } from "@/lib/db";
+import {
+  formatDecimal,
+  validateTransactionLines,
+  type TransactionLineInput,
+} from "@/lib/ledger";
+import type { WorkspaceAccessContext } from "@/lib/rbac";
+import type {
+  AssetEventItem,
+  AssetLeaseDetailItem,
+  AssetLeaseItem,
+  ScheduleItem,
+} from "@/lib/plan-types";
+
+const ZERO = new Prisma.Decimal(0);
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function advanceDueDate(
+  currentDue: Date,
+  cadence: ScheduleCadence,
+  intervalDays?: number | null,
+  referenceNow: Date = new Date()
+): Date {
+  const base = currentDue > referenceNow ? new Date(currentDue) : new Date(referenceNow);
+
+  switch (cadence) {
+    case "DAILY":
+      base.setDate(base.getDate() + 1);
+      return base;
+    case "WEEKLY":
+      base.setDate(base.getDate() + 7);
+      return base;
+    case "MONTHLY":
+      base.setMonth(base.getMonth() + 1);
+      return base;
+    case "YEARLY":
+      base.setFullYear(base.getFullYear() + 1);
+      return base;
+    case "CUSTOM_DAYS": {
+      const days = Math.max(1, intervalDays ?? 7);
+      base.setDate(base.getDate() + days);
+      return base;
+    }
+  }
+}
+
+export const SCHEDULE_INCLUDE = {
+  defaultWallet: { select: { id: true, name: true } },
+  toWallet: { select: { id: true, name: true } },
+  defaultCategory: { select: { id: true, name: true } },
+  defaultParty: { select: { id: true, name: true } },
+  assetLease: { select: { id: true, name: true } },
+} satisfies Prisma.RecurringScheduleInclude;
+
+type ScheduleWithRefs = Prisma.RecurringScheduleGetPayload<{
+  include: typeof SCHEDULE_INCLUDE;
+}>;
+
+export function serializeSchedule(
+  s: ScheduleWithRefs,
+  now: Date = new Date()
+): ScheduleItem {
+  const isSnoozed = Boolean(s.snoozedUntil && s.snoozedUntil > now);
+  const leadCutoff = new Date(now.getTime() + s.reminderLeadDays * DAY_MS);
+  const isDue = s.isActive && !isSnoozed && s.nextDueAt <= leadCutoff;
+  const isOverdue = s.isActive && !isSnoozed && s.nextDueAt < now;
+  const overdueDays = isOverdue
+    ? Math.max(1, Math.floor((now.getTime() - s.nextDueAt.getTime()) / DAY_MS))
+    : 0;
+
+  return {
+    id: s.id,
+    workspaceId: s.workspaceId,
+    title: s.title,
+    kind: s.kind,
+    cadence: s.cadence,
+    intervalDays: s.intervalDays,
+    estimatedAmount: formatDecimal(s.estimatedAmount),
+    isFlexibleEstimate: s.isFlexibleEstimate,
+    defaultWalletId: s.defaultWalletId,
+    defaultWalletName: s.defaultWallet?.name ?? null,
+    toWalletId: s.toWalletId,
+    toWalletName: s.toWallet?.name ?? null,
+    defaultCategoryId: s.defaultCategoryId,
+    defaultCategoryName: s.defaultCategory?.name ?? null,
+    defaultPartyId: s.defaultPartyId,
+    defaultPartyName: s.defaultParty?.name ?? null,
+    assetLeaseId: s.assetLeaseId,
+    assetLeaseName: s.assetLease?.name ?? null,
+    nextDueAt: s.nextDueAt.toISOString(),
+    lastConfirmedAt: s.lastConfirmedAt ? s.lastConfirmedAt.toISOString() : null,
+    snoozedUntil: s.snoozedUntil ? s.snoozedUntil.toISOString() : null,
+    reminderLeadDays: s.reminderLeadDays,
+    notes: s.notes,
+    isActive: s.isActive,
+    isDue,
+    isOverdue,
+    overdueDays,
+    isSnoozed,
+  };
+}
+
+export async function listWorkspaceSchedules(
+  workspaceId: string
+): Promise<ScheduleItem[]> {
+  const rows = await db.recurringSchedule.findMany({
+    where: { workspaceId, deletedAt: null },
+    include: SCHEDULE_INCLUDE,
+    orderBy: [{ isActive: "desc" }, { nextDueAt: "asc" }],
+  });
+  const now = new Date();
+  return rows.map((r) => serializeSchedule(r, now));
+}
+
+export async function confirmSchedule(
+  access: WorkspaceAccessContext,
+  scheduleId: string,
+  input: {
+    actualAmount?: Prisma.Decimal;
+    walletId?: string | null;
+    toWalletId?: string | null;
+    occurredAt?: Date;
+    notes?: string | null;
+  }
+) {
+  const workspaceId = access.workspace.id;
+  const schedule = await db.recurringSchedule.findFirst({
+    where: { id: scheduleId, workspaceId, deletedAt: null },
+    include: SCHEDULE_INCLUDE,
+  });
+
+  if (!schedule) {
+    throw new ApiError(404, "SCHEDULE_NOT_FOUND", "Recurring schedule not found");
+  }
+
+  const amount = input.actualAmount ?? schedule.estimatedAmount;
+  if (amount.lessThanOrEqualTo(ZERO)) {
+    throw new ApiError(400, "INVALID_AMOUNT", "Confirmed amount must be greater than 0");
+  }
+
+  let fromWalletId = input.walletId ?? schedule.defaultWalletId ?? null;
+  const toWalletId = input.toWalletId ?? schedule.toWalletId ?? null;
+
+  if (!fromWalletId) {
+    const fallbackWallet = await db.wallet.findFirst({
+      where: {
+        workspaceId,
+        isActive: true,
+        deletedAt: null,
+        isExternalCustodian: false,
+      },
+      orderBy: { createdAt: "asc" },
+      select: { id: true },
+    });
+    fromWalletId = fallbackWallet?.id ?? null;
+  }
+
+  const lines: TransactionLineInput[] = [];
+  if (schedule.kind === "TRANSFER") {
+    if (!fromWalletId || !toWalletId || fromWalletId === toWalletId) {
+      throw new ApiError(
+        400,
+        "WALLETS_REQUIRED",
+        "Transfer schedules require distinct source and destination wallets"
+      );
+    }
+    lines.push(
+      {
+        walletId: fromWalletId,
+        amountDelta: amount.neg().toFixed(2),
+        lineNote: `${schedule.title} (out)`,
+      },
+      {
+        walletId: toWalletId,
+        amountDelta: amount.toFixed(2),
+        lineNote: `${schedule.title} (in)`,
+      }
+    );
+  } else if (fromWalletId) {
+    lines.push({
+      walletId: fromWalletId,
+      amountDelta: (schedule.kind === "INCOME" ? amount : amount.neg()).toFixed(2),
+      lineNote: schedule.title,
+    });
+  } else if (schedule.defaultPartyId) {
+    lines.push({
+      partyId: schedule.defaultPartyId,
+      amountDelta: (schedule.kind === "INCOME" ? amount : amount.neg()).toFixed(2),
+      lineNote: schedule.title,
+    });
+  } else {
+    throw new ApiError(
+      400,
+      "WALLET_REQUIRED",
+      "Create or select a wallet before confirming this schedule"
+    );
+  }
+
+  const validatedLines = await validateTransactionLines(
+    workspaceId,
+    lines,
+    access
+  );
+
+  const now = new Date();
+  const occurredAt = input.occurredAt ?? now;
+  const nextDueAt = advanceDueDate(
+    schedule.nextDueAt,
+    schedule.cadence,
+    schedule.intervalDays,
+    now
+  );
+
+  return db.$transaction(async (tx) => {
+    const createdTx = await tx.transaction.create({
+      data: {
+        workspaceId,
+        kind: schedule.kind,
+        status: "POSTED",
+        totalAmount: amount,
+        occurredAt,
+        title: schedule.title,
+        notes: input.notes?.trim() || schedule.notes || "Confirmed recurring schedule",
+        categoryId: schedule.defaultCategoryId,
+        partyId: schedule.defaultPartyId,
+        createdByUserId: access.userId,
+        approvedByUserId: access.userId,
+        approvedAt: now,
+        lines: {
+          create: validatedLines.map((line) => ({
+            walletId: line.walletId,
+            partyId: line.partyId,
+            amountDelta: line.amountDelta,
+            lineNote: line.lineNote,
+          })),
+        },
+      },
+      select: { id: true },
+    });
+
+    if (schedule.assetLeaseId && schedule.kind === "EXPENSE") {
+      await tx.assetEvent.create({
+        data: {
+          workspaceId,
+          assetLeaseId: schedule.assetLeaseId,
+          eventType: "RENT_PAYMENT",
+          title: schedule.title,
+          amount,
+          occurredAt,
+          walletId: fromWalletId,
+          partyId: schedule.defaultPartyId,
+          transactionId: createdTx.id,
+          createdByUserId: access.userId,
+        },
+      });
+    }
+
+    const updated = await tx.recurringSchedule.update({
+      where: { id: schedule.id },
+      data: {
+        lastConfirmedAt: now,
+        nextDueAt,
+        snoozedUntil: null,
+      },
+      include: SCHEDULE_INCLUDE,
+    });
+
+    await writeAuditLog(
+      {
+        tenantId: access.workspace.tenantId,
+        workspaceId,
+        actorUserId: access.userId,
+        action: "SCHEDULE_CONFIRMED",
+        entityType: "RecurringSchedule",
+        entityId: schedule.id,
+        metadata: {
+          title: schedule.title,
+          amount: formatDecimal(amount),
+          transactionId: createdTx.id,
+          nextDueAt: nextDueAt.toISOString(),
+        },
+      },
+      tx
+    );
+
+    return {
+      schedule: serializeSchedule(updated, now),
+      transactionId: createdTx.id,
+    };
+  });
+}
+
+export async function snoozeSchedule(
+  access: WorkspaceAccessContext,
+  scheduleId: string,
+  action: "SNOOZE_1D" | "SNOOZE_3D" | "SKIP_CYCLE"
+): Promise<ScheduleItem> {
+  const workspaceId = access.workspace.id;
+  const schedule = await db.recurringSchedule.findFirst({
+    where: { id: scheduleId, workspaceId, deletedAt: null },
+  });
+
+  if (!schedule) {
+    throw new ApiError(404, "SCHEDULE_NOT_FOUND", "Recurring schedule not found");
+  }
+
+  const now = new Date();
+  let nextDueAt = schedule.nextDueAt;
+  let snoozedUntil: Date | null = null;
+
+  if (action === "SNOOZE_1D") {
+    snoozedUntil = new Date(now.getTime() + DAY_MS);
+  } else if (action === "SNOOZE_3D") {
+    snoozedUntil = new Date(now.getTime() + 3 * DAY_MS);
+  } else {
+    nextDueAt = advanceDueDate(
+      schedule.nextDueAt,
+      schedule.cadence,
+      schedule.intervalDays,
+      now
+    );
+    snoozedUntil = null;
+  }
+
+  const updated = await db.$transaction(async (tx) => {
+    const row = await tx.recurringSchedule.update({
+      where: { id: schedule.id },
+      data: { nextDueAt, snoozedUntil },
+      include: SCHEDULE_INCLUDE,
+    });
+
+    await writeAuditLog(
+      {
+        tenantId: access.workspace.tenantId,
+        workspaceId,
+        actorUserId: access.userId,
+        action: action === "SKIP_CYCLE" ? "SCHEDULE_SKIPPED" : "SCHEDULE_SNOOZED",
+        entityType: "RecurringSchedule",
+        entityId: schedule.id,
+        metadata: {
+          action,
+          nextDueAt: nextDueAt.toISOString(),
+          snoozedUntil: snoozedUntil ? snoozedUntil.toISOString() : null,
+        },
+      },
+      tx
+    );
+
+    return row;
+  });
+
+  return serializeSchedule(updated, now);
+}
+
+const ASSET_LIST_INCLUDE = {
+  landlordParty: { select: { id: true, name: true } },
+  assignedParty: { select: { id: true, name: true } },
+  events: { select: { amount: true } },
+} satisfies Prisma.AssetLeaseInclude;
+
+type AssetListRow = Prisma.AssetLeaseGetPayload<{
+  include: typeof ASSET_LIST_INCLUDE;
+}>;
+
+export function serializeAssetSummary(
+  asset: AssetListRow,
+  now: Date = new Date()
+): AssetLeaseItem {
+  const totalUpkeep = asset.events.reduce(
+    (sum, ev) => sum.plus(ev.amount),
+    ZERO
+  );
+  const dueCutoff = new Date(now.getTime() + 14 * DAY_MS);
+
+  return {
+    id: asset.id,
+    workspaceId: asset.workspaceId,
+    name: asset.name,
+    assetType: asset.assetType,
+    depositAmount: formatDecimal(asset.depositAmount),
+    depositLabel: asset.depositLabel,
+    monthlyRent: asset.monthlyRent ? formatDecimal(asset.monthlyRent) : null,
+    landlordPartyId: asset.landlordPartyId,
+    landlordPartyName: asset.landlordParty?.name ?? null,
+    assignedPartyId: asset.assignedPartyId,
+    assignedPartyName: asset.assignedParty?.name ?? null,
+    maintenanceCycleMonths: asset.maintenanceCycleMonths,
+    nextMaintenanceDueAt: asset.nextMaintenanceDueAt
+      ? asset.nextMaintenanceDueAt.toISOString()
+      : null,
+    leaseRenewalDueAt: asset.leaseRenewalDueAt
+      ? asset.leaseRenewalDueAt.toISOString()
+      : null,
+    notes: asset.notes,
+    isActive: asset.isActive,
+    eventCount: asset.events.length,
+    totalUpkeepSpent: formatDecimal(totalUpkeep),
+    isMaintenanceDueSoon: Boolean(
+      asset.nextMaintenanceDueAt && asset.nextMaintenanceDueAt <= dueCutoff
+    ),
+    isRenewalDueSoon: Boolean(
+      asset.leaseRenewalDueAt && asset.leaseRenewalDueAt <= dueCutoff
+    ),
+  };
+}
+
+export async function listWorkspaceAssets(
+  workspaceId: string
+): Promise<AssetLeaseItem[]> {
+  const rows = await db.assetLease.findMany({
+    where: { workspaceId, deletedAt: null },
+    include: ASSET_LIST_INCLUDE,
+    orderBy: [{ isActive: "desc" }, { createdAt: "asc" }],
+  });
+  const now = new Date();
+  return rows.map((r) => serializeAssetSummary(r, now));
+}
+
+export async function getAssetDetail(
+  workspaceId: string,
+  assetId: string
+): Promise<AssetLeaseDetailItem> {
+  const asset = await db.assetLease.findFirst({
+    where: { id: assetId, workspaceId, deletedAt: null },
+    include: {
+      landlordParty: { select: { id: true, name: true } },
+      assignedParty: { select: { id: true, name: true } },
+      events: {
+        include: {
+          wallet: { select: { id: true, name: true } },
+          party: { select: { id: true, name: true } },
+          createdBy: { select: { id: true, name: true } },
+        },
+        orderBy: [{ occurredAt: "desc" }, { createdAt: "desc" }],
+      },
+    },
+  });
+
+  if (!asset) {
+    throw new ApiError(404, "ASSET_NOT_FOUND", "Asset or lease not found");
+  }
+
+  const eventIds = asset.events.map((e) => e.id);
+  const attachments =
+    eventIds.length > 0
+      ? await db.attachment.findMany({
+          where: {
+            workspaceId,
+            entityType: "ASSET_EVENT",
+            entityId: { in: eventIds },
+          },
+          orderBy: { createdAt: "asc" },
+          select: { entityId: true, url: true },
+        })
+      : [];
+
+  const photosByEvent = new Map<string, string[]>();
+  for (const att of attachments) {
+    const list = photosByEvent.get(att.entityId) ?? [];
+    list.push(att.url);
+    photosByEvent.set(att.entityId, list);
+  }
+
+  const summary = serializeAssetSummary(asset);
+  const events: AssetEventItem[] = asset.events.map((ev) => ({
+    id: ev.id,
+    workspaceId: ev.workspaceId,
+    assetLeaseId: ev.assetLeaseId,
+    eventType: ev.eventType,
+    title: ev.title,
+    amount: formatDecimal(ev.amount),
+    occurredAt: ev.occurredAt.toISOString(),
+    walletId: ev.walletId,
+    walletName: ev.wallet?.name ?? null,
+    partyId: ev.partyId,
+    partyName: ev.party?.name ?? null,
+    transactionId: ev.transactionId,
+    notes: ev.notes,
+    createdByName: ev.createdBy.name,
+    photoUrls: photosByEvent.get(ev.id) ?? [],
+  }));
+
+  return {
+    ...summary,
+    events,
+  };
+}
+
+export async function recordAssetEvent(
+  access: WorkspaceAccessContext,
+  assetLeaseId: string,
+  input: {
+    eventType: AssetEventType;
+    title: string;
+    amount: Prisma.Decimal;
+    occurredAt?: Date;
+    walletId?: string | null;
+    partyId?: string | null;
+    notes?: string | null;
+    attachmentId?: string;
+  }
+) {
+  const workspaceId = access.workspace.id;
+  const asset = await db.assetLease.findFirst({
+    where: { id: assetLeaseId, workspaceId, deletedAt: null },
+  });
+
+  if (!asset) {
+    throw new ApiError(404, "ASSET_NOT_FOUND", "Asset or lease not found");
+  }
+
+  if (input.amount.lessThan(ZERO)) {
+    throw new ApiError(400, "INVALID_AMOUNT", "Event amount cannot be negative");
+  }
+
+  const occurredAt = input.occurredAt ?? new Date();
+  let validatedLines: Awaited<ReturnType<typeof validateTransactionLines>> = [];
+
+  if (input.amount.greaterThan(ZERO) && (input.walletId || input.partyId)) {
+    const lines: TransactionLineInput[] = [];
+    if (input.walletId) {
+      lines.push({
+        walletId: input.walletId,
+        amountDelta: input.amount.neg().toFixed(2),
+        lineNote: `${asset.name}: ${input.title}`,
+      });
+    } else if (input.partyId) {
+      lines.push({
+        partyId: input.partyId,
+        amountDelta: input.amount.neg().toFixed(2),
+        lineNote: `${asset.name}: ${input.title} (payable)`,
+      });
+    }
+    validatedLines = await validateTransactionLines(workspaceId, lines, access);
+  }
+
+  return db.$transaction(async (tx) => {
+    let transactionId: string | null = null;
+
+    if (validatedLines.length > 0) {
+      const createdTx = await tx.transaction.create({
+        data: {
+          workspaceId,
+          kind: "EXPENSE",
+          status: "POSTED",
+          totalAmount: input.amount,
+          occurredAt,
+          title: `${asset.name} — ${input.title}`,
+          notes: input.notes?.trim() || `Asset event (${input.eventType})`,
+          partyId: input.partyId ?? null,
+          createdByUserId: access.userId,
+          approvedByUserId: access.userId,
+          approvedAt: new Date(),
+          lines: {
+            create: validatedLines.map((line) => ({
+              walletId: line.walletId,
+              partyId: line.partyId,
+              amountDelta: line.amountDelta,
+              lineNote: line.lineNote,
+            })),
+          },
+        },
+        select: { id: true },
+      });
+      transactionId = createdTx.id;
+    }
+
+    const event = await tx.assetEvent.create({
+      data: {
+        workspaceId,
+        assetLeaseId: asset.id,
+        eventType: input.eventType,
+        title: input.title,
+        amount: input.amount,
+        occurredAt,
+        walletId: input.walletId ?? null,
+        partyId: input.partyId ?? null,
+        transactionId,
+        notes: input.notes?.trim() || null,
+        createdByUserId: access.userId,
+      },
+      include: {
+        wallet: { select: { id: true, name: true } },
+        party: { select: { id: true, name: true } },
+        createdBy: { select: { id: true, name: true } },
+      },
+    });
+
+    if (input.eventType === "MAINTENANCE" && asset.maintenanceCycleMonths) {
+      const nextMaint = new Date(occurredAt);
+      nextMaint.setMonth(nextMaint.getMonth() + asset.maintenanceCycleMonths);
+      await tx.assetLease.update({
+        where: { id: asset.id },
+        data: { nextMaintenanceDueAt: nextMaint },
+      });
+    }
+
+    if (input.attachmentId) {
+      await tx.attachment.updateMany({
+        where: { id: input.attachmentId, workspaceId },
+        data: { entityType: "ASSET_EVENT", entityId: event.id },
+      });
+    }
+
+    await writeAuditLog(
+      {
+        tenantId: access.workspace.tenantId,
+        workspaceId,
+        actorUserId: access.userId,
+        action: "ASSET_EVENT_RECORDED",
+        entityType: "AssetEvent",
+        entityId: event.id,
+        metadata: {
+          assetLeaseId: asset.id,
+          eventType: input.eventType,
+          amount: formatDecimal(input.amount),
+          transactionId,
+        },
+      },
+      tx
+    );
+
+    return {
+      id: event.id,
+      workspaceId: event.workspaceId,
+      assetLeaseId: event.assetLeaseId,
+      eventType: event.eventType,
+      title: event.title,
+      amount: formatDecimal(event.amount),
+      occurredAt: event.occurredAt.toISOString(),
+      walletId: event.walletId,
+      walletName: event.wallet?.name ?? null,
+      partyId: event.partyId,
+      partyName: event.party?.name ?? null,
+      transactionId: event.transactionId,
+      notes: event.notes,
+      createdByName: event.createdBy.name,
+      photoUrls: [],
+    } satisfies AssetEventItem;
+  });
+}

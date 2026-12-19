@@ -32,6 +32,15 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.production.example
+
+# local AI/IDE skill caches (116MB+)
+/.agent/
+/.agents/
+/.claude/
+/.cursor/
+/.windsurf/
+/skills-lock.json
 
 # vercel
 .vercel
@@ -39,3 +48,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+/src/generated/prisma
+/public/uploads
+/data/

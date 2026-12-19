@@ -12,6 +12,15 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    "src/generated/**",
+    "capacitor-web/**",
+    "android/**",
+    // Agent skill directories:
+    ".agent/**",
+    ".agents/**",
+    ".cursor/**",
+    ".claude/**",
+    ".windsurf/**",
   ]),
 ]);
 

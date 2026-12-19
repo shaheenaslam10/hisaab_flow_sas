@@ -1,0 +1,362 @@
+import assert from "node:assert/strict";
+
+// Ensure zero-DB execution even if .env is absent; pg.Pool connects lazily and no queries are run here.
+if (!process.env.DATABASE_URL) {
+  process.env.DATABASE_URL = "postgresql://smoke:smoke@localhost:5432/smoke";
+}
+
+async function runSmokeChecks() {
+  const [
+    { Prisma },
+    { ROLE_HIERARCHY, hasRolePermission, canManageTargetRole },
+    { parseLocalDraft },
+    { advanceDueDate },
+    { toDecimal, validateTransactionBalance },
+    {
+      detectImageMimeFromBytes,
+      sanitizeMediaFilename,
+      sanitizeMediaWorkspaceId,
+      validateS3Config,
+    },
+    { isValidApkMagicBytes },
+    { computePartyStatementEntries },
+    { escapeCsvCell },
+    { buildWhatsAppUrl, formatPartyKhattaWhatsApp, formatSettlementSlipWhatsApp },
+    { DICTIONARIES },
+    { formatMorningDigestWhatsApp },
+  ] = await Promise.all([
+    import("../src/generated/prisma/client"),
+    import("../src/lib/rbac"),
+    import("../src/lib/local-draft-parser"),
+    import("../src/lib/schedules"),
+    import("../src/lib/ledger"),
+    import("../src/lib/storage"),
+    import("../src/lib/releases"),
+    import("../src/lib/khatta"),
+    import("../src/lib/reports"),
+    import("../src/lib/whatsapp-share"),
+    import("../src/lib/i18n"),
+    import("../src/lib/digest"),
+  ]);
+
+  let passed = 0;
+  const check = (name: string, fn: () => void) => {
+    fn();
+    passed += 1;
+    console.log(`  [PASS] ${name}`);
+  };
+
+  console.log("Running HisaabFlow Sprint 6 zero-DB smoke checks...\n");
+
+  // 1. RBAC Hierarchy & Permissions
+  check("RBAC hierarchy ordering (SUPER_ADMIN > PRIMARY_OWNER > CO_OWNER > MANAGER > CUSTODIAN > CONTRIBUTOR)", () => {
+    assert.ok(ROLE_HIERARCHY.SUPER_ADMIN > ROLE_HIERARCHY.PRIMARY_OWNER);
+    assert.ok(ROLE_HIERARCHY.PRIMARY_OWNER > ROLE_HIERARCHY.CO_OWNER);
+    assert.ok(ROLE_HIERARCHY.CO_OWNER > ROLE_HIERARCHY.PARTNER);
+    assert.ok(ROLE_HIERARCHY.PARTNER > ROLE_HIERARCHY.MANAGER);
+    assert.ok(ROLE_HIERARCHY.MANAGER > ROLE_HIERARCHY.SALESMAN);
+    assert.ok(ROLE_HIERARCHY.SALESMAN > ROLE_HIERARCHY.CUSTODIAN);
+    assert.ok(ROLE_HIERARCHY.CUSTODIAN > ROLE_HIERARCHY.CONTRIBUTOR);
+  });
+
+  check("PRIMARY_OWNER override & CO_OWNER/PARTNER canViewProfit enforcement", () => {
+    assert.equal(hasRolePermission("PRIMARY_OWNER", "workspace:override", false), true);
+    assert.equal(hasRolePermission("PRIMARY_OWNER", "profit:view", false), true);
+    assert.equal(hasRolePermission("CO_OWNER", "profit:view", true), true);
+    assert.equal(hasRolePermission("CO_OWNER", "profit:view", false), false);
+    assert.equal(hasRolePermission("PARTNER", "profit:view", false), false);
+    assert.equal(hasRolePermission("CUSTODIAN", "ledger:write", true), false);
+    assert.equal(hasRolePermission("CUSTODIAN", "wallet:own_transfers", false), true);
+    assert.equal(hasRolePermission("CONTRIBUTOR", "worklog:submit", false), true);
+    assert.equal(hasRolePermission("CONTRIBUTOR", "approvals:review", true), false);
+  });
+
+  check("Role management boundaries (canManageTargetRole)", () => {
+    assert.equal(canManageTargetRole("SUPER_ADMIN", "PRIMARY_OWNER"), true);
+    assert.equal(canManageTargetRole("PRIMARY_OWNER", "CO_OWNER"), true);
+    assert.equal(canManageTargetRole("CO_OWNER", "PRIMARY_OWNER"), false);
+    assert.equal(canManageTargetRole("CO_OWNER", "MANAGER"), true);
+    assert.equal(canManageTargetRole("MANAGER", "CONTRIBUTOR"), false);
+  });
+
+  // 2. Roman-Urdu & English Local Draft Parser
+  const mockCtx = {
+    wallets: [
+      { id: "w-father", name: "Father Cash" },
+      { id: "w-brother", name: "Brother Cash" },
+      { id: "w-home", name: "Home Cash Box" },
+    ],
+    parties: [
+      { id: "p-rafiq", name: "Ustad Rafiq (Polish Team)", type: "WORKER" },
+      { id: "p-tariq", name: "Haji Tariq (Customer)", type: "CUSTOMER" },
+    ],
+    categories: [
+      { id: "c-sale", name: "Furniture Sale", kind: "INCOME" },
+      { id: "c-kharcha", name: "Worker Kharcha", kind: "KHARCHA" },
+      { id: "c-milk", name: "Weekly Milk", kind: "EXPENSE" },
+    ],
+  };
+
+  check('Local parser: "Rafiq ko 2000 kharcha diya"', () => {
+    const draft = parseLocalDraft("Rafiq ko 2000 kharcha diya", mockCtx);
+    assert.equal(draft.kind, "ADVANCE_KHARCHA");
+    assert.equal(draft.totalAmount, "2000.00");
+    assert.equal(draft.partyId, "p-rafiq");
+    assert.equal(draft.categoryId, "c-kharcha");
+    assert.equal(draft.source, "smart-local");
+  });
+
+  check('Local parser: "Weekly milk 2.8k"', () => {
+    const draft = parseLocalDraft("Weekly milk 2.8k", mockCtx);
+    assert.equal(draft.kind, "EXPENSE");
+    assert.equal(draft.totalAmount, "2800.00");
+    assert.equal(draft.categoryId, "c-milk");
+  });
+
+  check('Local parser: "Sold wardrobe 42,000"', () => {
+    const draft = parseLocalDraft("Sold wardrobe 42,000", mockCtx);
+    assert.equal(draft.kind, "INCOME");
+    assert.equal(draft.totalAmount, "42000.00");
+    assert.equal(draft.categoryId, "c-sale");
+  });
+
+  // 3. Recurring Schedule Next-Due-Date Calculations
+  const refNow = new Date("2026-06-15T10:00:00.000Z");
+
+  check("Schedule cadence: DAILY (+1 day)", () => {
+    const next = advanceDueDate(refNow, "DAILY", null, refNow);
+    assert.equal(next.toISOString().slice(0, 10), "2026-06-16");
+  });
+
+  check("Schedule cadence: WEEKLY (+7 days)", () => {
+    const next = advanceDueDate(refNow, "WEEKLY", null, refNow);
+    assert.equal(next.toISOString().slice(0, 10), "2026-06-22");
+  });
+
+  check("Schedule cadence: MONTHLY (+1 month)", () => {
+    const next = advanceDueDate(refNow, "MONTHLY", null, refNow);
+    assert.equal(next.toISOString().slice(0, 10), "2026-07-15");
+  });
+
+  check("Schedule cadence: YEARLY (+1 year)", () => {
+    const next = advanceDueDate(refNow, "YEARLY", null, refNow);
+    assert.equal(next.toISOString().slice(0, 10), "2027-06-15");
+  });
+
+  check("Schedule cadence: CUSTOM_DAYS (+10 days)", () => {
+    const next = advanceDueDate(refNow, "CUSTOM_DAYS", 10, refNow);
+    assert.equal(next.toISOString().slice(0, 10), "2026-06-25");
+  });
+
+  // 4. Accounting Balance & Split Integrity Regressions
+  check("Double-entry validator blocks under-split, over-split, and inverted signs", () => {
+    const d1000 = new Prisma.Decimal("1000.00");
+    assert.throws(() =>
+      validateTransactionBalance("EXPENSE", d1000, [
+        { walletId: "w1", partyId: null, amountDelta: new Prisma.Decimal("-600.00") },
+      ])
+    );
+    assert.throws(() =>
+      validateTransactionBalance("EXPENSE", d1000, [
+        { walletId: "w1", partyId: null, amountDelta: new Prisma.Decimal("-900.00") },
+        { walletId: "w2", partyId: null, amountDelta: new Prisma.Decimal("-600.00") },
+      ])
+    );
+    assert.throws(() =>
+      validateTransactionBalance("EXPENSE", d1000, [
+        { walletId: "w1", partyId: null, amountDelta: new Prisma.Decimal("1000.00") },
+      ])
+    );
+    // Valid split sale (wallet + customer receivable)
+    validateTransactionBalance("INCOME", d1000, [
+      { walletId: "w1", partyId: null, amountDelta: new Prisma.Decimal("600.00") },
+      { walletId: null, partyId: "p1", amountDelta: new Prisma.Decimal("400.00") },
+    ]);
+    // Valid kharcha (wallet outflow + party advance)
+    validateTransactionBalance("ADVANCE_KHARCHA", d1000, [
+      { walletId: "w1", partyId: null, amountDelta: new Prisma.Decimal("-1000.00") },
+      { walletId: null, partyId: "p1", amountDelta: new Prisma.Decimal("1000.00") },
+    ]);
+  });
+
+  check("toDecimal enforces Decimal(14,2) range ceiling", () => {
+    assert.equal(toDecimal("1250.75").toFixed(2), "1250.75");
+    assert.throws(() => toDecimal("99999999999999"));
+  });
+
+  // 5. Magic-Byte Image Upload Validation Regression
+  check("detectImageMimeFromBytes rejects spoofed text & accepts PNG/JPEG/WebP signatures", () => {
+    const spoofed = new TextEncoder().encode("THIS IS NOT A PNG FILE");
+    assert.equal(detectImageMimeFromBytes(spoofed), null);
+    const pngHeader = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+    assert.equal(detectImageMimeFromBytes(pngHeader), "image/png");
+    const jpgHeader = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
+    assert.equal(detectImageMimeFromBytes(jpgHeader), "image/jpeg");
+    const webpHeader = new Uint8Array([
+      0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+    ]);
+    assert.equal(detectImageMimeFromBytes(webpHeader), "image/webp");
+  });
+
+  // 6. Sprint 7: Khatta Running Balance, CSV Formula Escaping & WhatsApp Formatting
+  check("Khatta running-balance Decimal math computes opening, debits, credits & closing", () => {
+    const computed = computePartyStatementEntries(new Prisma.Decimal("-5000.00"), [
+      {
+        id: "l1",
+        transactionId: "t1",
+        occurredAt: new Date("2026-06-01T10:00:00.000Z"),
+        title: "Daily Kharcha",
+        kind: "ADVANCE_KHARCHA",
+        lineNote: "Advance",
+        unitCode: null,
+        amountDelta: new Prisma.Decimal("2000.00"),
+      },
+      {
+        id: "l2",
+        transactionId: "t2",
+        occurredAt: new Date("2026-06-02T10:00:00.000Z"),
+        title: "Polish FUR-101",
+        kind: "EXPENSE",
+        lineNote: null,
+        unitCode: "FUR-101",
+        amountDelta: new Prisma.Decimal("-4500.00"),
+      },
+    ]);
+    assert.equal(computed.totalDebits.toFixed(2), "2000.00");
+    assert.equal(computed.totalCredits.toFixed(2), "4500.00");
+    assert.equal(computed.entries[0].runningBalance, "-3000.00");
+    assert.equal(computed.entries[1].runningBalance, "-7500.00");
+    assert.equal(computed.closingBalance.toFixed(2), "-7500.00");
+  });
+
+  check("CSV escapeCsvCell neutralizes Excel formula injection (=, +, -, @) & quotes commas", () => {
+    assert.equal(escapeCsvCell("=CMD|' /C calc'!A0"), "'=CMD|' /C calc'!A0");
+    assert.equal(escapeCsvCell("+1+2"), "'+1+2");
+    assert.equal(escapeCsvCell("-500"), "'-500");
+    assert.equal(escapeCsvCell("@SUM(A1)"), "'@SUM(A1)");
+    assert.equal(escapeCsvCell('Wardrobe, "Sheesham"'), '"Wardrobe, ""Sheesham"""');
+  });
+
+  check("WhatsApp Khatta & Settlement Slip formatters produce clean links and summaries", () => {
+    const khattaText = formatPartyKhattaWhatsApp({
+      workspaceName: "Main Furniture Shop",
+      partyName: "Ustad Rafiq",
+      closingBalance: "-7500.00",
+      entries: [],
+    });
+    assert.ok(khattaText.includes("Main Furniture Shop"));
+    assert.ok(khattaText.includes("Dena Hai"));
+    assert.ok(khattaText.includes("7,500"));
+    const waUrl = buildWhatsAppUrl("0300-1110004", khattaText);
+    assert.ok(waUrl.startsWith("https://wa.me/923001110004?text="));
+
+    const slipText = formatSettlementSlipWhatsApp({
+      workspaceName: "Main Furniture Shop",
+      partyName: "Ustad Rafiq",
+      approvedLogsTotal: "12000.00",
+      kharchaDeducted: "4500.00",
+      netPaidAmount: "7500.00",
+      direction: "WORKSPACE_PAID_PARTY",
+      settledAt: "2026-06-15T10:00:00.000Z",
+    });
+    assert.ok(slipText.includes("12,000"));
+    assert.ok(slipText.includes("4,500"));
+    assert.ok(slipText.includes("7,500"));
+  });
+
+  // 7. Sprint 8: i18n Key Parity, S3 Config Validator & EN/UR Morning Digest
+  check("i18n EN and UR dictionaries have 100% key parity and non-empty translations", () => {
+    const enKeys = Object.keys(DICTIONARIES.en).sort();
+    const urKeys = Object.keys(DICTIONARIES.ur).sort();
+    assert.deepEqual(urKeys, enKeys);
+    for (const k of enKeys) {
+      const key = k as keyof typeof DICTIONARIES.en;
+      assert.ok(DICTIONARIES.en[key].trim().length > 0, `Empty EN key: ${k}`);
+      assert.ok(DICTIONARIES.ur[key].trim().length > 0, `Empty UR key: ${k}`);
+    }
+  });
+
+  check("validateS3Config flags missing env vars and accepts complete R2/S3 config", () => {
+    const bad = validateS3Config({});
+    assert.equal(bad.ok, false);
+    if (!bad.ok) {
+      assert.ok(bad.missing.includes("S3_ENDPOINT"));
+      assert.ok(bad.missing.includes("S3_BUCKET"));
+    }
+
+    const good = validateS3Config({
+      S3_ENDPOINT: "https://acct.r2.cloudflarestorage.com",
+      S3_BUCKET: "hisaabflow-media",
+      S3_ACCESS_KEY_ID: "key-123",
+      S3_SECRET_ACCESS_KEY: "secret-456",
+      S3_PUBLIC_BASE_URL: "https://cdn.hisaabflow.com/",
+    });
+    assert.equal(good.ok, true);
+    if (good.ok) {
+      assert.equal(good.config.region, "auto");
+      assert.equal(good.config.publicBaseUrl, "https://cdn.hisaabflow.com");
+    }
+  });
+
+  check("formatMorningDigestWhatsApp produces clean EN and UR summaries", () => {
+    const base = {
+      workspaceId: "ws-1",
+      workspaceName: "Main Furniture Shop",
+      currency: "PKR",
+      generatedAt: "2026-06-15T08:00:00.000Z",
+      cashOnHand: "120000.00",
+      toReceiveTotal: "15000.00",
+      toPayTotal: "45000.00",
+      dueSchedulesCount: 1,
+      dueSchedules: [{ title: "Weekly Milk", estimatedAmount: "2800.00", overdueDays: 2 }],
+      pendingApprovalsCount: 2,
+      lowStockCount: 1,
+      lowStockItems: [{ code: "RAW-201", title: "Brass Nails", quantity: "2.00", unitOfMeasure: "kg" }],
+      topReceivables: [{ name: "Haji Tariq", amount: "15000.00" }],
+      topPayables: [{ name: "Master Foam", amount: "40000.00" }],
+    };
+    const enText = formatMorningDigestWhatsApp({ ...base, locale: "en" });
+    const urText = formatMorningDigestWhatsApp({ ...base, locale: "ur" });
+    assert.ok(enText.includes("Morning Digest"));
+    assert.ok(enText.includes("120,000"));
+    assert.ok(enText.includes("Weekly Milk"));
+    assert.ok(urText.includes("صبح کی رپورٹ"));
+    assert.ok(urText.includes("دستیاب کیش"));
+    assert.ok(urText.includes("RAW-201"));
+  });
+
+  // 8. Sprint 9: Media Path-Traversal Sanitization & APK Magic-Byte Guard
+  check("Media path sanitizers block traversal (../, /, \\) & invalid extensions", () => {
+    assert.equal(sanitizeMediaWorkspaceId("../etc"), null);
+    assert.equal(sanitizeMediaWorkspaceId("ws/evil"), null);
+    assert.equal(sanitizeMediaWorkspaceId("ws\\evil"), null);
+    assert.equal(sanitizeMediaWorkspaceId("ws-main-shop"), "ws-main-shop");
+
+    assert.equal(sanitizeMediaFilename("../../.env"), null);
+    assert.equal(sanitizeMediaFilename("evil.sh"), null);
+    assert.equal(sanitizeMediaFilename("sub/photo.webp"), null);
+    assert.equal(
+      sanitizeMediaFilename("a1b2c3d4-1234-5678-90ab-cdef12345678.webp"),
+      "a1b2c3d4-1234-5678-90ab-cdef12345678.webp"
+    );
+  });
+
+  check("isValidApkMagicBytes requires ZIP PK\\x03\\x04 header and rejects spoofed files", () => {
+    assert.equal(isValidApkMagicBytes(new TextEncoder().encode("NOT AN APK")), false);
+    assert.equal(
+      isValidApkMagicBytes(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a])),
+      false
+    );
+    assert.equal(
+      isValidApkMagicBytes(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00])),
+      true
+    );
+  });
+
+  console.log(`\nAll ${passed} smoke checks passed cleanly!`);
+}
+
+runSmokeChecks().catch((err) => {
+  console.error("\nSmoke check failed:", err);
+  process.exit(1);
+});

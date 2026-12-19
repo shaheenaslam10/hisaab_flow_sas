@@ -1,26 +1,241 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@custom-variant dark (&:is(.dark *));
 
 @theme inline {
+  /* Typography */
+  --font-sans: var(--font-plus-jakarta), "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-display: var(--font-bricolage), "Bricolage Grotesque", system-ui, sans-serif;
+  --font-heading: var(--font-bricolage), "Bricolage Grotesque", system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Semantic Neo-Bento Palette */
+  --color-canvas: var(--hf-canvas);
+  --color-surface: var(--hf-surface);
+  --color-ink: var(--hf-ink);
+  --color-mint: var(--hf-mint);
+  --color-mint-strong: var(--hf-mint-strong);
+  --color-coral: var(--hf-coral);
+  --color-coral-strong: var(--hf-coral-strong);
+  --color-cobalt: var(--hf-cobalt);
+  --color-amber-pop: var(--hf-amber);
+  --color-amber-soft: var(--hf-amber-soft);
+
+  /* shadcn/ui Semantic Mapping */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Radii */
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.85);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.25);
+  --radius-2xl: calc(var(--radius) * 1.5);
+
+  /* Tactile Offset Shadows */
+  --shadow-bento: 3px 3px 0px var(--hf-shadow);
+  --shadow-bento-sm: 2px 2px 0px var(--hf-shadow);
+  --shadow-bento-pressed: 1px 1px 0px var(--hf-shadow);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+:root {
+  /* Tactile Neo-Bento Light Theme */
+  --hf-canvas: #FAF8F4;
+  --hf-surface: #FFFFFF;
+  --hf-ink: #141413;
+  --hf-shadow: #141413;
+  --hf-mint: #B4F461;
+  --hf-mint-strong: #15803D;
+  --hf-coral: #FF5C35;
+  --hf-coral-strong: #C93714;
+  --hf-cobalt: #3B5BFF;
+  --hf-amber: #F59E0B;
+  --hf-amber-soft: #FEF3C7;
+
+  /* shadcn/ui tokens aligned to Warm Off-White & Deep Ink */
+  --background: #FAF8F4;
+  --foreground: #141413;
+  --card: #FFFFFF;
+  --card-foreground: #141413;
+  --popover: #FFFFFF;
+  --popover-foreground: #141413;
+  --primary: #3B5BFF;
+  --primary-foreground: #FFFFFF;
+  --secondary: #F2EFE8;
+  --secondary-foreground: #141413;
+  --muted: #EFECE4;
+  --muted-foreground: #52514D;
+  --accent: #B4F461;
+  --accent-foreground: #141413;
+  --destructive: #FF5C35;
+  --border: #141413;
+  --input: #D6D2C9;
+  --ring: #3B5BFF;
+  --radius: 1rem;
+
+  --sidebar: #FFFFFF;
+  --sidebar-foreground: #141413;
+  --sidebar-primary: #3B5BFF;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #F2EFE8;
+  --sidebar-accent-foreground: #141413;
+  --sidebar-border: #141413;
+  --sidebar-ring: #3B5BFF;
+}
+
+.dark {
+  /* Clean High-Contrast Slate Dark Theme */
+  --hf-canvas: #111317;
+  --hf-surface: #1A1D24;
+  --hf-ink: #F5F3EE;
+  --hf-shadow: #060709;
+  --hf-mint: #B4F461;
+  --hf-mint-strong: #86EFAC;
+  --hf-coral: #FF6B47;
+  --hf-coral-strong: #FF876B;
+  --hf-cobalt: #5C77FF;
+  --hf-amber: #F59E0B;
+  --hf-amber-soft: #3B2F14;
+
+  --background: #111317;
+  --foreground: #F5F3EE;
+  --card: #1A1D24;
+  --card-foreground: #F5F3EE;
+  --popover: #1A1D24;
+  --popover-foreground: #F5F3EE;
+  --primary: #5C77FF;
+  --primary-foreground: #FFFFFF;
+  --secondary: #242934;
+  --secondary-foreground: #F5F3EE;
+  --muted: #222630;
+  --muted-foreground: #A8ADB8;
+  --accent: #B4F461;
+  --accent-foreground: #141413;
+  --destructive: #FF6B47;
+  --border: #323846;
+  --input: #323846;
+  --ring: #5C77FF;
+
+  --sidebar: #161920;
+  --sidebar-foreground: #F5F3EE;
+  --sidebar-primary: #5C77FF;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #242934;
+  --sidebar-accent-foreground: #F5F3EE;
+  --sidebar-border: #323846;
+  --sidebar-ring: #5C77FF;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    @apply font-sans;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  /* Tactile Neo-Bento reusable surfaces & numeric alignment */
+@layer utilities {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-urdu,
+  .font-urdu body {
+    font-family: var(--font-urdu), "Noto Sans Arabic", var(--font-plus-jakarta), sans-serif;
+  }
+
+  .font-urdu .font-display {
+    font-family: var(--font-urdu), "Noto Sans Arabic", var(--font-bricolage), sans-serif;
+  }
+
+  [dir="rtl"] .tabular-nums {
+    direction: ltr;
+    unicode-bidi: isolate;
+    display: inline-block;
+  }
+
+  .bento-card {
+    background-color: var(--card);
+    color: var(--card-foreground);
+    border: 1.5px solid var(--border);
+    box-shadow: 3px 3px 0px var(--hf-shadow);
+    border-radius: 1.125rem;
+  }
+
+  .bento-pill {
+    border: 1.5px solid var(--border);
+    box-shadow: 2px 2px 0px var(--hf-shadow);
+  }
+
+  .bento-press {
+    transition: transform 120ms ease, box-shadow 120ms ease, background-color 150ms ease;
+  }
+
+  .bento-press:active {
+    transform: translate(1px, 1px);
+    box-shadow: 1px 1px 0px var(--hf-shadow);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bento-press,
+  .bento-press:active {
+    transition: none;
+    transform: none;
+  }
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #141413 !important;
+  }
+  .print-hide {
+    display: none !important;
+  }
+  .bento-card,
+  .bento-pill {
+    box-shadow: none !important;
+  }
+  .qr-sticker-print {
+    width: 72mm !important;
+    margin: 0 auto !important;
+    border: 2px solid #141413 !important;
+    padding: 8px !important;
+    page-break-inside: avoid !important;
+  }
 }
