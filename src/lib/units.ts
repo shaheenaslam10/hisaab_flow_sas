@@ -3,6 +3,7 @@ import {
   type UnitCostType,
   type UnitMode,
   type UnitStatus,
+  type WorkspaceTemplate,
 } from "@/generated/prisma/client";
 import { ApiError } from "@/lib/api";
 import { writeAuditLog } from "@/lib/audit";
@@ -59,24 +60,64 @@ function isUnitLowStock(
   return threshold !== null && quantity.lessThanOrEqualTo(threshold);
 }
 
+/**
+ * Pure Decimal helper: computes proportional COGS for a bulk stock sale.
+ * If selling all remaining stock (or non-positive lot), returns full remaining lot cost.
+ */
+export function calculateProportionalBulkCogs(
+  remainingLotCost: Prisma.Decimal,
+  currentQuantity: Prisma.Decimal,
+  quantitySold: Prisma.Decimal
+): Prisma.Decimal {
+  if (
+    remainingLotCost.lessThanOrEqualTo(ZERO) ||
+    currentQuantity.lessThanOrEqualTo(ZERO) ||
+    quantitySold.lessThanOrEqualTo(ZERO)
+  ) {
+    return ZERO;
+  }
+  if (quantitySold.greaterThanOrEqualTo(currentQuantity)) {
+    return remainingLotCost.toDecimalPlaces(2);
+  }
+  return remainingLotCost
+    .div(currentQuantity)
+    .mul(quantitySold)
+    .toDecimalPlaces(2);
+}
+
 export function serializeUnitSummary(
   unit: UnitSummaryRow,
   coverPhotoUrl: string | null,
   canViewProfit: boolean
 ): UnitSummaryItem {
-  const totalCostDec = unit.costs.reduce(
-    (sum, cost) => sum.plus(cost.amount),
-    ZERO
-  );
+  let grossCostDec = ZERO;
+  let allocatedCogsDec = ZERO;
+  let remainingCostDec = ZERO;
+
+  for (const cost of unit.costs) {
+    remainingCostDec = remainingCostDec.plus(cost.amount);
+    if (cost.amount.greaterThan(ZERO)) {
+      grossCostDec = grossCostDec.plus(cost.amount);
+    } else if (cost.amount.lessThan(ZERO)) {
+      allocatedCogsDec = allocatedCogsDec.plus(cost.amount.abs());
+    }
+  }
+
+  const displayCostDec =
+    unit.status === "SOLD" ? grossCostDec : remainingCostDec;
 
   const expectedMarginDec =
     unit.expectedSalePrice !== null
-      ? unit.expectedSalePrice.minus(totalCostDec)
+      ? unit.expectedSalePrice.minus(displayCostDec)
       : null;
 
   const netProfitDec =
     unit.actualSalePrice !== null
-      ? unit.actualSalePrice.minus(totalCostDec)
+      ? unit.status === "SOLD"
+        ? unit.actualSalePrice.minus(grossCostDec)
+        : allocatedCogsDec.greaterThan(ZERO)
+          ? unit.actualSalePrice.minus(allocatedCogsDec)
+          : unit.actualSalePrice.minus(remainingCostDec)
       : null;
 
   return {
@@ -104,8 +145,8 @@ export function serializeUnitSummary(
       ? formatDecimal(unit.actualSalePrice)
       : null,
     soldAt: unit.soldAt ? unit.soldAt.toISOString() : null,
-    costLayerCount: unit.costs.length,
-    totalCost: canViewProfit ? formatDecimal(totalCostDec) : null,
+    costLayerCount: unit.costs.filter((c) => c.amount.greaterThan(ZERO)).length,
+    totalCost: canViewProfit ? formatDecimal(displayCostDec) : null,
     expectedMargin:
       canViewProfit && expectedMarginDec !== null
         ? formatDecimal(expectedMarginDec)
@@ -154,17 +195,25 @@ export function serializeUnitDetail(
   };
 }
 
+export function unitCodePrefixForWorkspace(
+  mode: UnitMode,
+  template?: WorkspaceTemplate
+): string {
+  if (mode === "RAW_MATERIAL") return "RAW";
+  if (mode === "PASS_THROUGH") return "PTB";
+  if (template === "FURNITURE_SHOP" || template === "WORKSHOP_FLEET") {
+    return "FUR";
+  }
+  return "STK";
+}
+
 export async function generateNextUnitCode(
   workspaceId: string,
   mode: UnitMode,
-  tx: Prisma.TransactionClient
+  tx: Prisma.TransactionClient,
+  template?: WorkspaceTemplate
 ): Promise<string> {
-  const prefix =
-    mode === "RAW_MATERIAL"
-      ? "RAW"
-      : mode === "PASS_THROUGH"
-        ? "PTB"
-        : "FUR";
+  const prefix = unitCodePrefixForWorkspace(mode, template);
 
   const count = await tx.unit.count({
     where: { workspaceId },
@@ -354,13 +403,12 @@ export async function sellUnit(
     );
   }
 
-  const lockKey = `sell:${workspaceId}:${unitId}`;
-
   return db.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+    await tx.$queryRaw`SELECT id FROM \`Unit\` WHERE id = ${unitId} FOR UPDATE`;
 
     const unit = await tx.unit.findFirst({
       where: { id: unitId, workspaceId, deletedAt: null },
+      include: { costs: { select: { amount: true } } },
     });
 
     if (!unit) {
@@ -416,10 +464,38 @@ export async function sellUnit(
       access
     );
 
+    const remainingLotCost = unit.costs.reduce(
+      (sum, c) => sum.plus(c.amount),
+      ZERO
+    );
+    const proportionalCogs = calculateProportionalBulkCogs(
+      remainingLotCost,
+      unit.quantity,
+      qtySold
+    );
+
     const remainingQty = unit.quantity.minus(qtySold);
     const nextStatus: UnitStatus = remainingQty.lessThanOrEqualTo(ZERO)
       ? "SOLD"
       : unit.status;
+
+    if (
+      unit.mode === "STOCK" &&
+      remainingQty.greaterThan(ZERO) &&
+      proportionalCogs.greaterThan(ZERO)
+    ) {
+      await tx.unitCost.create({
+        data: {
+          unitId: unit.id,
+          workspaceId,
+          costType: "OTHER",
+          label: `COGS allocated (${formatDecimal(qtySold)} ${unit.unitOfMeasure} sold)`,
+          amount: proportionalCogs.neg(),
+          occurredAt: input.occurredAt ?? new Date(),
+          createdByUserId: access.userId,
+        },
+      });
+    }
 
     const saleTx = await tx.transaction.create({
       data: {
@@ -505,13 +581,12 @@ export async function adjustUnitStock(
     throw new ApiError(400, "INVALID_QUANTITY", "Quantity must be greater than 0");
   }
 
-  const lockKey = `stock:${workspaceId}:${unitId}`;
-
   return db.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+    await tx.$queryRaw`SELECT id FROM \`Unit\` WHERE id = ${unitId} FOR UPDATE`;
 
     const unit = await tx.unit.findFirst({
       where: { id: unitId, workspaceId, deletedAt: null },
+      include: { costs: { select: { amount: true } } },
     });
 
     if (!unit) {

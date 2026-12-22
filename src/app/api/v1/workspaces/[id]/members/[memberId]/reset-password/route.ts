@@ -38,7 +38,6 @@ export async function POST(
             name: true,
             email: true,
             phone: true,
-            isSuperAdmin: true,
           },
         },
       },
@@ -48,13 +47,6 @@ export async function POST(
       throw new ApiError(404, "MEMBER_NOT_FOUND", "Workspace member not found");
     }
 
-    if (targetMember.user.isSuperAdmin && !user.isSuperAdmin) {
-      throw new ApiError(
-        403,
-        "FORBIDDEN",
-        "Platform Super Admin passwords cannot be reset from a workspace"
-      );
-    }
 
     const passwordHash = await hashPassword(input.newPassword);
 

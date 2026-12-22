@@ -49,7 +49,6 @@ export async function GET(
     return apiSuccess(schedules, {
       count: schedules.length,
       canManageSchedules:
-        access.isSuperAdmin ||
         (!access.isCustodianScoped && !access.isContributorScoped),
     });
   } catch (error) {

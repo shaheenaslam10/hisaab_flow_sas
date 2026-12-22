@@ -1,6 +1,4 @@
 import type { TenantPlan, WorkspaceType } from "@/generated/prisma/client";
-import { ApiError } from "@/lib/api";
-import { requireAuth, type AuthContext } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
   getActiveStorageDriver,
@@ -11,6 +9,10 @@ import {
   parseTemplateCategoriesJson,
   type TemplateCategorySeed,
 } from "@/lib/template-seeds";
+import {
+  parseEnabledModules,
+  type WorkspaceModules,
+} from "@/lib/workspace-modules";
 
 export interface AdminTenantSummary {
   id: string;
@@ -48,21 +50,12 @@ export interface IndustryTemplateItem {
   icon: string;
   defaultWorkspaceType: WorkspaceType;
   defaultCategories: TemplateCategorySeed[];
+  defaultModules: Partial<WorkspaceModules> | null;
   isActive: boolean;
   updatedAt: string;
 }
 
-export async function requireSuperAdmin(req: Request): Promise<AuthContext> {
-  const auth = await requireAuth(req);
-  if (!auth.user.isSuperAdmin) {
-    throw new ApiError(
-      403,
-      "SUPER_ADMIN_REQUIRED",
-      "Platform Super Admin privileges are required"
-    );
-  }
-  return auth;
-}
+export { requireSuperAdmin } from "./platform-auth";
 
 /**
  * Platform-level aggregate overview.
@@ -177,6 +170,7 @@ export async function listIndustryTemplates(options?: {
       icon: tpl.icon,
       defaultWorkspaceType: tpl.defaultWorkspaceType,
       defaultCategories: tpl.defaultCategories,
+      defaultModules: null,
       isActive: true,
       updatedAt: new Date(0).toISOString(),
     }));
@@ -190,6 +184,7 @@ export async function listIndustryTemplates(options?: {
     icon: row.icon,
     defaultWorkspaceType: row.defaultWorkspaceType,
     defaultCategories: parseTemplateCategoriesJson(row.defaultCategories),
+    defaultModules: parseEnabledModules(row.defaultModules),
     isActive: row.isActive,
     updatedAt: row.updatedAt.toISOString(),
   }));

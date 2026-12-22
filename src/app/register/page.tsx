@@ -20,6 +20,17 @@ const TEMPLATES: Array<{
   { id: "CUSTOM", descKey: "auth.tplCustomDesc" },
 ];
 
+const BUILTIN_TEMPLATE_MAP = new Map<string, I18nKey>(
+  TEMPLATES.map((item) => [item.id, item.descKey])
+);
+
+interface DynamicTemplateItem {
+  code: string;
+  name: string;
+  description: string;
+  defaultWorkspaceType: string;
+}
+
 export default function RegisterPage() {
   const router = useRouter();
   const { authStatus, refreshAuth } = useWorkspace();
@@ -31,10 +42,27 @@ export default function RegisterPage() {
   const [password, setPassword] = React.useState("");
   const [tenantName, setTenantName] = React.useState("");
   const [workspaceName, setWorkspaceName] = React.useState("");
-  const [template, setTemplate] =
-    React.useState<WorkspaceTemplate>("FURNITURE_SHOP");
+  const [templateCode, setTemplateCode] = React.useState<string>("FURNITURE_SHOP");
+  const [dynamicTemplates, setDynamicTemplates] = React.useState<
+    DynamicTemplateItem[]
+  >([]);
   const [submitting, setSubmitting] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    fetch("/api/v1/templates", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((payload: { data?: DynamicTemplateItem[] }) => {
+        if (!cancelled && Array.isArray(payload.data)) {
+          setDynamicTemplates(payload.data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   React.useEffect(() => {
     if (authStatus === "authenticated") {
@@ -63,7 +91,10 @@ export default function RegisterPage() {
           password,
           tenantName: tenantName.trim() || undefined,
           workspaceName: workspaceName.trim() || undefined,
-          template,
+          template: BUILTIN_TEMPLATE_MAP.has(templateCode)
+            ? (templateCode as WorkspaceTemplate)
+            : "CUSTOM",
+          templateCode,
         }),
       });
 
@@ -216,13 +247,29 @@ export default function RegisterPage() {
               {t("auth.chooseTemplate")}
             </p>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {TEMPLATES.map((item) => {
-                const selected = template === item.id;
+              {(dynamicTemplates.length > 0
+                ? dynamicTemplates.map((item) => {
+                    const descKey = BUILTIN_TEMPLATE_MAP.get(item.code);
+                    return {
+                      code: item.code,
+                      title: descKey
+                        ? getTemplateLabel(locale, item.code as WorkspaceTemplate)
+                        : item.name,
+                      desc: descKey ? t(descKey) : item.description,
+                    };
+                  })
+                : TEMPLATES.map((item) => ({
+                    code: item.id,
+                    title: getTemplateLabel(locale, item.id),
+                    desc: t(item.descKey),
+                  }))
+              ).map((item) => {
+                const selected = templateCode === item.code;
                 return (
                   <button
-                    key={item.id}
+                    key={item.code}
                     type="button"
-                    onClick={() => setTemplate(item.id)}
+                    onClick={() => setTemplateCode(item.code)}
                     className={`bento-press flex min-h-14 cursor-pointer items-start justify-between gap-2 rounded-2xl border-[1.5px] p-3 text-start ${
                       selected
                         ? "bento-pill border-border bg-mint text-[#141413]"
@@ -231,7 +278,7 @@ export default function RegisterPage() {
                   >
                     <div className="min-w-0">
                       <p className="font-display text-sm font-bold">
-                        {getTemplateLabel(locale, item.id)}
+                        {item.title}
                       </p>
                       <p
                         className={`mt-0.5 text-xs ${
@@ -240,7 +287,7 @@ export default function RegisterPage() {
                             : "text-muted-foreground"
                         }`}
                       >
-                        {t(item.descKey)}
+                        {item.desc}
                       </p>
                     </div>
                     {selected ? (

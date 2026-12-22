@@ -6,12 +6,22 @@ import { TeamDirectory } from "@/components/people/team-directory";
 import { PartiesDirectory } from "@/components/people/parties-directory";
 import { AgreementsHub } from "@/components/people/agreements-hub";
 import { useLanguage } from "@/components/shell/language-context";
+import { useWorkspace } from "@/components/shell/workspace-context";
+import { getWorkspaceUiProfile } from "@/lib/workspace-modules";
 
 type PeopleTab = "parties" | "agreements" | "team";
 
 export function PeopleHub() {
+  const { activeWorkspace } = useWorkspace();
   const { t } = useLanguage();
   const [activeTab, setActiveTab] = React.useState<PeopleTab>("parties");
+
+  const profile = activeWorkspace
+    ? getWorkspaceUiProfile(activeWorkspace)
+    : null;
+  const showAgreements = profile ? profile.modules.agreements : true;
+  const effectiveTab: PeopleTab =
+    activeTab === "agreements" && !showAgreements ? "parties" : activeTab;
 
   return (
     <div className="space-y-5">
@@ -23,10 +33,10 @@ export function PeopleHub() {
         <button
           type="button"
           role="tab"
-          aria-selected={activeTab === "parties"}
+          aria-selected={effectiveTab === "parties"}
           onClick={() => setActiveTab("parties")}
           className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3.5 font-display text-sm font-bold transition-colors ${
-            activeTab === "parties"
+            effectiveTab === "parties"
               ? "border-[1.5px] border-border bg-mint text-[#141413]"
               : "text-muted-foreground hover:text-foreground"
           }`}
@@ -35,28 +45,30 @@ export function PeopleHub() {
           <span>{t("people.tabParties")}</span>
         </button>
 
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "agreements"}
-          onClick={() => setActiveTab("agreements")}
-          className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3.5 font-display text-sm font-bold transition-colors ${
-            activeTab === "agreements"
-              ? "border-[1.5px] border-border bg-mint text-[#141413]"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Briefcase className="size-4" />
-          <span>{t("people.tabAgreements")}</span>
-        </button>
+        {showAgreements ? (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={effectiveTab === "agreements"}
+            onClick={() => setActiveTab("agreements")}
+            className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3.5 font-display text-sm font-bold transition-colors ${
+              effectiveTab === "agreements"
+                ? "border-[1.5px] border-border bg-mint text-[#141413]"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Briefcase className="size-4" />
+            <span>{t("people.tabAgreements")}</span>
+          </button>
+        ) : null}
 
         <button
           type="button"
           role="tab"
-          aria-selected={activeTab === "team"}
+          aria-selected={effectiveTab === "team"}
           onClick={() => setActiveTab("team")}
           className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3.5 font-display text-sm font-bold transition-colors ${
-            activeTab === "team"
+            effectiveTab === "team"
               ? "border-[1.5px] border-border bg-mint text-[#141413]"
               : "text-muted-foreground hover:text-foreground"
           }`}
@@ -66,9 +78,9 @@ export function PeopleHub() {
         </button>
       </div>
 
-      {activeTab === "parties" ? (
+      {effectiveTab === "parties" ? (
         <PartiesDirectory />
-      ) : activeTab === "agreements" ? (
+      ) : effectiveTab === "agreements" ? (
         <AgreementsHub />
       ) : (
         <TeamDirectory />

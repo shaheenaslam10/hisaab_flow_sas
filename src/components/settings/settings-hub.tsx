@@ -2,22 +2,35 @@
 
 import * as React from "react";
 import {
+  Box,
+  Briefcase,
+  Building2,
+  CalendarClock,
   CheckCircle2,
   ClipboardList,
+  DatabaseBackup,
   Download,
+  Gauge,
   KeyRound,
   Languages,
   RefreshCw,
   Search,
-  ShieldCheck,
+  SlidersHorizontal,
   Smartphone,
   User,
 } from "lucide-react";
 import Link from "next/link";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import { useWorkspace } from "@/components/shell/workspace-context";
 import { useLanguage } from "@/components/shell/language-context";
 import type { AuditLogItemDTO } from "@/lib/khatta-types";
 import { formatShortDate } from "@/lib/ledger-types";
+import type { I18nKey } from "@/lib/i18n";
+import type { TenantPlanUsageDTO } from "@/lib/plan-limits";
+import {
+  resolveWorkspaceModules,
+  type WorkspaceModules,
+} from "@/lib/workspace-modules";
 
 type SettingsTab = "profile" | "audit";
 
@@ -29,6 +42,336 @@ const ACTION_FILTERS = [
   { id: "PASSWORD", label: "Passwords" },
   { id: "MEMBER", label: "Roles" },
 ];
+
+const updates = registerPlugin<{
+  installed(): Promise<{ version: string }>;
+  check(): Promise<void>;
+}>("AppUpdates");
+
+function AndroidUpdates() {
+  const [version, setVersion] = React.useState("");
+  const [failed, setFailed] = React.useState(false);
+  const { locale } = useLanguage();
+  const urdu = locale === "ur";
+  React.useEffect(() => {
+    if (Capacitor.getPlatform() !== "android" || !Capacitor.isPluginAvailable("AppUpdates")) return;
+    updates.installed().then(result => setVersion(result.version)).catch(() => setFailed(true));
+  }, []);
+
+  const style = "bento-pill bento-press inline-flex min-h-11 items-center gap-2 rounded-xl bg-card px-4 text-sm font-bold text-foreground hover:bg-secondary";
+  return (
+    <section aria-label="Android updates" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-[1.5px] border-border/30 bg-mint/20 p-4">
+      <div className="flex items-center gap-3">
+        <Smartphone className="size-5 shrink-0 text-cobalt" />
+        <div>
+          <h3 className="font-display text-sm font-extrabold">HisaabFlow Android</h3>
+          <p className="text-xs text-muted-foreground">
+            {version ? <>{urdu ? "موجودہ ورژن" : "Installed version"} <bdi>{version}</bdi></> :
+              (urdu ? "تازہ ترین ورژن انسٹال کریں" : "Install the latest version over your existing app.")}
+          </p>
+        </div>
+      </div>
+      {version && !failed ? (
+        <button type="button" className={style} onClick={() => updates.check().catch(() => setFailed(true))}>
+          <RefreshCw className="size-4 text-cobalt" />
+          {urdu ? "اپ ڈیٹ چیک کریں" : "Check for updates"}
+        </button>
+      ) : (
+        <Link href="/download" className={style}>
+          <Download className="size-4 text-cobalt" />
+          {urdu ? "اینڈرائیڈ ایپ ڈاؤن لوڈ کریں" : "Download Android app"}
+        </Link>
+      )}
+    </section>
+  );
+}
+
+const MODULE_ROWS: Array<{
+  key: keyof WorkspaceModules;
+  titleKey: I18nKey;
+  descKey: I18nKey;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  {
+    key: "units",
+    titleKey: "modules.unitsTitle",
+    descKey: "modules.unitsDesc",
+    icon: Box,
+  },
+  {
+    key: "agreements",
+    titleKey: "modules.agreementsTitle",
+    descKey: "modules.agreementsDesc",
+    icon: Briefcase,
+  },
+  {
+    key: "schedules",
+    titleKey: "modules.schedulesTitle",
+    descKey: "modules.schedulesDesc",
+    icon: CalendarClock,
+  },
+  {
+    key: "assets",
+    titleKey: "modules.assetsTitle",
+    descKey: "modules.assetsDesc",
+    icon: Building2,
+  },
+];
+
+function WorkspaceModulesCard() {
+  const { activeWorkspace, refreshAuth, bumpDataRevision } = useWorkspace();
+  const { t } = useLanguage();
+  const [savingKey, setSavingKey] = React.useState<keyof WorkspaceModules | null>(
+    null
+  );
+  const [savedNotice, setSavedNotice] = React.useState(false);
+  const [errMsg, setErrMsg] = React.useState<string | null>(null);
+
+  if (!activeWorkspace) return null;
+
+  const resolved = resolveWorkspaceModules(activeWorkspace);
+
+  const handleToggle = async (moduleKey: keyof WorkspaceModules) => {
+    const nextModules: WorkspaceModules = {
+      ...resolved,
+      [moduleKey]: !resolved[moduleKey],
+    };
+
+    setSavingKey(moduleKey);
+    setSavedNotice(false);
+    setErrMsg(null);
+    try {
+      const res = await fetch(
+        `/api/v1/workspaces/${activeWorkspace.id}/modules`,
+        {
+          method: "PATCH",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(nextModules),
+        }
+      );
+      const payload = (await res.json()) as {
+        error: { message: string } | null;
+      };
+      if (!res.ok) {
+        setErrMsg(payload.error?.message ?? "Could not update modules");
+        return;
+      }
+      await refreshAuth();
+      bumpDataRevision();
+      setSavedNotice(true);
+    } catch {
+      setErrMsg("Network error updating modules");
+    } finally {
+      setSavingKey(null);
+    }
+  };
+
+  return (
+    <section
+      aria-label={t("modules.sectionTitle")}
+      className="bento-card max-w-2xl space-y-4 p-6"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border/15 pb-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <SlidersHorizontal className="size-4 text-cobalt" />
+            <h2 className="font-display text-lg font-extrabold text-foreground">
+              {t("modules.sectionTitle")}
+            </h2>
+          </div>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {activeWorkspace.name} — {t("modules.sectionHelper")}
+          </p>
+        </div>
+
+        {savedNotice ? (
+          <span className="inline-flex items-center gap-1 rounded-full border border-border bg-mint px-3 py-1 text-xs font-extrabold text-[#141413]">
+            <CheckCircle2 className="size-3.5" />
+            <span>{t("modules.savedMsg")}</span>
+          </span>
+        ) : null}
+      </div>
+
+      {errMsg ? (
+        <div
+          role="alert"
+          className="rounded-xl border-[1.5px] border-border bg-coral/15 px-3.5 py-2.5 text-xs font-bold text-coral-strong"
+        >
+          {errMsg}
+        </div>
+      ) : null}
+
+      <div className="space-y-2.5">
+        {MODULE_ROWS.map((row) => {
+          const Icon = row.icon;
+          const checked = resolved[row.key];
+          const busy = savingKey === row.key;
+
+          return (
+            <div
+              key={row.key}
+              className="flex items-center justify-between gap-3 rounded-2xl border-[1.5px] border-border/25 bg-secondary/40 px-3.5 py-3"
+            >
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <span
+                  className={`flex size-10 shrink-0 items-center justify-center rounded-xl border border-border ${
+                    checked
+                      ? "bg-mint text-[#141413]"
+                      : "bg-card text-muted-foreground"
+                  }`}
+                >
+                  <Icon className="size-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="font-display text-sm font-extrabold text-foreground">
+                    {t(row.titleKey)}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {t(row.descKey)}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={checked}
+                aria-label={t(row.titleKey)}
+                disabled={savingKey !== null}
+                onClick={() => void handleToggle(row.key)}
+                className={`relative inline-flex h-8 w-14 shrink-0 cursor-pointer items-center rounded-full border-[1.5px] border-border p-1 transition-colors disabled:opacity-60 ${
+                  checked ? "bg-mint" : "bg-card"
+                }`}
+              >
+                <span
+                  className={`block size-5 rounded-full border border-border bg-[#141413] transition-transform ${
+                    checked
+                      ? "translate-x-6 rtl:-translate-x-6"
+                      : "translate-x-0"
+                  }`}
+                />
+                {busy ? <span className="sr-only">{t("modules.saving")}</span> : null}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
+      <p className="rounded-xl border border-dashed border-border/40 bg-secondary/30 px-3.5 py-2.5 text-xs font-medium text-muted-foreground">
+        {t("modules.coreNotice")}
+      </p>
+    </section>
+  );
+}
+
+function PlanAndBackupSection() {
+  const { activeWorkspace } = useWorkspace();
+  const { t } = useLanguage();
+  const [usage, setUsage] = React.useState<TenantPlanUsageDTO | null>(null);
+
+  const workspaceId = activeWorkspace?.id ?? null;
+
+  React.useEffect(() => {
+    if (!workspaceId) return;
+    let cancelled = false;
+    fetch(`/api/v1/workspaces/${workspaceId}/plan-usage`, {
+      credentials: "include",
+      cache: "no-store",
+    })
+      .then((r) => (r.ok ? r.json() : { data: null }))
+      .then((payload: { data?: TenantPlanUsageDTO | null }) => {
+        if (!cancelled) setUsage(payload.data ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId]);
+
+  if (!activeWorkspace) return null;
+
+  const isPrimaryOwner = activeWorkspace.role === "PRIMARY_OWNER";
+
+  const renderBar = (label: string, used: number, max: number) => {
+    const pct = max > 0 ? Math.min(100, Math.round((used / max) * 100)) : 0;
+    const fill =
+      pct >= 100 ? "bg-coral" : pct >= 80 ? "bg-amber-pop" : "bg-mint";
+    return (
+      <div className="space-y-1">
+        <div className="flex items-center justify-between text-xs font-bold">
+          <span className="text-foreground">{label}</span>
+          <span dir="ltr" className="tabular-nums text-muted-foreground">
+            {used} / {max}
+          </span>
+        </div>
+        <div className="h-2.5 w-full overflow-hidden rounded-full border border-border bg-secondary">
+          <div className={`h-full ${fill}`} style={{ width: `${Math.max(4, pct)}%` }} />
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="max-w-2xl space-y-6">
+      {usage ? (
+        <section className="bento-card space-y-4 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/15 pb-3">
+            <div className="flex items-center gap-2">
+              <Gauge className="size-4 text-cobalt" />
+              <h2 className="font-display text-lg font-extrabold text-foreground">
+                {t("planUsage.title")}
+              </h2>
+            </div>
+            <span className="rounded-full border border-border bg-mint px-3 py-0.5 font-display text-xs font-extrabold text-[#141413]">
+              {usage.plan}
+            </span>
+          </div>
+
+          <div className="space-y-3">
+            {renderBar(
+              t("planUsage.workspaces"),
+              usage.workspacesUsed,
+              usage.maxWorkspaces
+            )}
+            {renderBar(
+              t("planUsage.members"),
+              usage.membersUsed,
+              usage.maxMembers
+            )}
+            {renderBar(
+              t("planUsage.aiQuota"),
+              usage.aiCallsUsed,
+              usage.aiMonthlyQuota
+            )}
+          </div>
+        </section>
+      ) : null}
+
+      {isPrimaryOwner ? (
+        <section className="bento-card flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <DatabaseBackup className="size-4 text-cobalt" />
+              <h2 className="font-display text-lg font-extrabold text-foreground">
+                {t("backup.title")}
+              </h2>
+            </div>
+            <p className="text-xs text-muted-foreground">{t("backup.desc")}</p>
+          </div>
+          <a
+            href={`/api/v1/workspaces/${activeWorkspace.id}/backup.json`}
+            download
+            className="bento-pill bento-press inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-cobalt px-4 font-display text-xs font-extrabold text-white hover:bg-cobalt/90"
+          >
+            <Download className="size-4" />
+            <span>{t("backup.downloadBtn")}</span>
+          </a>
+        </section>
+      ) : null}
+    </div>
+  );
+}
 
 export function SettingsHub() {
   const { currentUser, activeWorkspace, refreshAuth } = useWorkspace();
@@ -223,10 +566,15 @@ export function SettingsHub() {
       </div>
 
       {tab === "profile" ? (
-        <form
-          onSubmit={handleSaveProfile}
-          className="bento-card max-w-2xl space-y-5 p-6"
-        >
+        <div className="space-y-6">
+          {canViewAudit && activeWorkspace ? <WorkspaceModulesCard /> : null}
+
+          <PlanAndBackupSection />
+
+          <form
+            onSubmit={handleSaveProfile}
+            className="bento-card max-w-2xl space-y-5 p-6"
+          >
           <div className="flex items-center justify-between gap-2 border-b border-border/15 pb-3">
             <div>
               <h2 className="font-display text-lg font-extrabold text-foreground">
@@ -236,12 +584,6 @@ export function SettingsHub() {
                 Signed in as {currentUser?.email ?? currentUser?.phone}
               </p>
             </div>
-            {currentUser?.isSuperAdmin ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-border bg-cobalt px-2.5 py-1 text-xs font-extrabold text-white">
-                <ShieldCheck className="size-3.5" />
-                <span>Super Admin</span>
-              </span>
-            ) : null}
           </div>
 
           {profileErr ? (
@@ -395,26 +737,7 @@ export function SettingsHub() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-[1.5px] border-border/30 bg-mint/20 p-4">
-            <div className="flex items-center gap-2.5">
-              <Smartphone className="size-5 shrink-0 text-cobalt" />
-              <div>
-                <p className="font-display text-sm font-extrabold text-foreground">
-                  HisaabFlow Android App
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Install the latest signed APK or PWA on your phone
-                </p>
-              </div>
-            </div>
-            <Link
-              href="/download"
-              className="bento-pill bento-press inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-card px-3.5 text-xs font-bold text-foreground hover:bg-secondary"
-            >
-              <Download className="size-3.5 text-cobalt" />
-              <span>Download Android App</span>
-            </Link>
-          </div>
+          <AndroidUpdates />
 
           <div className="flex justify-end">
             <button
@@ -425,7 +748,8 @@ export function SettingsHub() {
               {savingProfile ? "Saving..." : "Save Changes"}
             </button>
           </div>
-        </form>
+          </form>
+        </div>
       ) : (
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">

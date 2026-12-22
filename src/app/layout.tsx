@@ -5,9 +5,8 @@ import {
   Plus_Jakarta_Sans,
 } from "next/font/google";
 import "./globals.css";
-import { WorkspaceProvider } from "@/components/shell/workspace-context";
-import { LanguageProvider } from "@/components/shell/language-context";
-import { AppShell } from "@/components/shell/app-shell";
+import { SiteShell } from "@/components/shell/site-shell";
+import { Suspense } from "react";
 
 const bricolageGrotesque = Bricolage_Grotesque({
   variable: "--font-bricolage",
@@ -45,11 +44,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
     >
       <body className="min-h-full font-sans antialiased">
-        <WorkspaceProvider>
-          <LanguageProvider>
-            <AppShell>{children}</AppShell>
-          </LanguageProvider>
-        </WorkspaceProvider>
+        <Suspense><SiteShell>{children}</SiteShell></Suspense>
       </body>
     </html>
   );

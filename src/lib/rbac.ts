@@ -6,7 +6,7 @@ import type {
 import { ApiError } from "@/lib/api";
 import { db } from "@/lib/db";
 
-export type EffectiveRole = WorkspaceRole | "SUPER_ADMIN";
+export type EffectiveRole = WorkspaceRole;
 
 export type WorkspacePermission =
   | "workspace:read"
@@ -25,7 +25,6 @@ export type WorkspacePermission =
   | "transactions:void";
 
 export const ROLE_HIERARCHY: Record<EffectiveRole, number> = {
-  SUPER_ADMIN: 100,
   PRIMARY_OWNER: 60,
   CO_OWNER: 50,
   PARTNER: 45,
@@ -107,7 +106,6 @@ export interface WorkspaceAccessContext {
   member: WorkspaceMember | null;
   memberRole: WorkspaceRole | null;
   effectiveRole: EffectiveRole;
-  isSuperAdmin: boolean;
   canViewProfit: boolean;
   canApprove: boolean;
   canVoid: boolean;
@@ -137,7 +135,7 @@ export function canManageTargetRole(
   actorRole: EffectiveRole,
   targetRole: WorkspaceRole
 ): boolean {
-  if (actorRole === "SUPER_ADMIN" || actorRole === "PRIMARY_OWNER") {
+  if (actorRole === "PRIMARY_OWNER") {
     return true;
   }
 
@@ -156,7 +154,7 @@ export async function requireWorkspaceRole(
   const [user, workspaceRow] = await Promise.all([
     db.user.findFirst({
       where: { id: userId, isActive: true, deletedAt: null },
-      select: { id: true, isSuperAdmin: true },
+      select: { id: true },
     }),
     db.workspace.findFirst({
       where: { id: workspaceId, isActive: true, deletedAt: null },
@@ -180,7 +178,7 @@ export async function requireWorkspaceRole(
     throw new ApiError(404, "WORKSPACE_NOT_FOUND", "Workspace not found");
   }
 
-  if (workspaceRow.tenant.isSuspended && !user.isSuperAdmin) {
+  if (workspaceRow.tenant.isSuspended) {
     throw new ApiError(
       403,
       "TENANT_SUSPENDED",
@@ -228,7 +226,6 @@ export async function requireWorkspaceRole(
     member,
     memberRole: member.role,
     effectiveRole: member.role,
-    isSuperAdmin: user.isSuperAdmin,
     canViewProfit: member.role === "PRIMARY_OWNER" || member.canViewProfit,
     canApprove: hasRolePermission(
       member.role,

@@ -26,6 +26,7 @@ interface CreateWorkspaceInput {
   name: string;
   type: WorkspaceType;
   template: WorkspaceTemplate;
+  templateCode?: string;
 }
 
 interface WorkspaceContextValue {
@@ -167,7 +168,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, [applyAuthPayload]);
 
   React.useEffect(() => {
-    if (authStatus === "unauthenticated" && !PUBLIC_ROUTES.has(pathname)) {
+    if (
+      authStatus === "unauthenticated" &&
+      !PUBLIC_ROUTES.has(pathname) &&
+      !pathname.startsWith("/join/")
+    ) {
       router.replace("/login");
     }
   }, [authStatus, pathname, router]);

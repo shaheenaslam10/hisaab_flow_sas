@@ -5,6 +5,10 @@ import type {
   WorkspaceType,
 } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
+import {
+  parseEnabledModules,
+  type WorkspaceModules,
+} from "@/lib/workspace-modules";
 
 export interface UserWorkspaceSummary {
   id: string;
@@ -15,6 +19,7 @@ export interface UserWorkspaceSummary {
   type: WorkspaceType;
   template: WorkspaceTemplate;
   currency: string;
+  enabledModules: Partial<WorkspaceModules> | null;
   role: WorkspaceRole;
   canViewProfit: boolean;
   scopeNote: string | null;
@@ -63,6 +68,7 @@ export async function getUserWorkspaces(
     type: membership.workspace.type,
     template: membership.workspace.template,
     currency: membership.workspace.currency,
+    enabledModules: parseEnabledModules(membership.workspace.enabledModules),
     role: membership.role,
     canViewProfit:
       membership.role === "PRIMARY_OWNER" || membership.canViewProfit,

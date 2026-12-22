@@ -9,6 +9,7 @@ import {
 } from "@/lib/ledger";
 import type { WorkspaceAccessContext } from "@/lib/rbac";
 import type {
+  MemberSpendingItem,
   ReportCategoryBreakdownItem,
   WorkspaceReportSummaryDTO,
 } from "@/lib/khatta-types";
@@ -123,6 +124,8 @@ export async function getWorkspaceReportSummary(
         totalAmount: true,
         categoryId: true,
         category: { select: { name: true } },
+        createdByUserId: true,
+        createdBy: { select: { name: true } },
       },
     }),
     getWalletBalances(workspaceId, viewerScope),
@@ -157,6 +160,11 @@ export async function getWorkspaceReportSummary(
     }
   >();
 
+  const memberBuckets = new Map<
+    string,
+    { userId: string; userName: string; amount: Prisma.Decimal; txCount: number }
+  >();
+
   for (const row of postedRows) {
     if (row.kind === "INCOME") {
       totalIncome = totalIncome.plus(row.totalAmount);
@@ -166,6 +174,22 @@ export async function getWorkspaceReportSummary(
       totalKharcha = totalKharcha.plus(row.totalAmount);
     } else {
       continue;
+    }
+
+    if (
+      !access.isCustodianScoped &&
+      !access.isContributorScoped &&
+      (row.kind === "EXPENSE" || row.kind === "ADVANCE_KHARCHA")
+    ) {
+      const m = memberBuckets.get(row.createdByUserId) ?? {
+        userId: row.createdByUserId,
+        userName: row.createdBy.name,
+        amount: ZERO,
+        txCount: 0,
+      };
+      m.amount = m.amount.plus(row.totalAmount);
+      m.txCount += 1;
+      memberBuckets.set(row.createdByUserId, m);
     }
 
     const bucketKind: "INCOME" | "EXPENSE" | "KHARCHA" =
@@ -209,12 +233,26 @@ export async function getWorkspaceReportSummary(
       };
     });
 
+  const memberSpending: MemberSpendingItem[] = Array.from(memberBuckets.values())
+    .sort((a, b) => b.amount.comparedTo(a.amount))
+    .map((m) => ({
+      userId: m.userId,
+      userName: m.userName,
+      totalSpent: formatDecimal(m.amount),
+      txCount: m.txCount,
+      sharePct: totalOutflowBase.greaterThan(ZERO)
+        ? Math.round(m.amount.div(totalOutflowBase).mul(100).toNumber())
+        : 0,
+    }));
+
   let unitsRevenue = ZERO;
   let unitsTotalCost = ZERO;
   for (const u of soldUnits) {
     unitsRevenue = unitsRevenue.plus(u.actualSalePrice ?? ZERO);
     for (const c of u.costs) {
-      unitsTotalCost = unitsTotalCost.plus(c.amount);
+      if (c.amount.greaterThan(ZERO)) {
+        unitsTotalCost = unitsTotalCost.plus(c.amount);
+      }
     }
   }
   const unitsNetProfit = unitsRevenue.minus(unitsTotalCost);
@@ -235,6 +273,7 @@ export async function getWorkspaceReportSummary(
     unitsTotalCost: access.canViewProfit ? formatDecimal(unitsTotalCost) : null,
     unitsNetProfit: access.canViewProfit ? formatDecimal(unitsNetProfit) : null,
     categoryBreakdown,
+    memberSpending,
     walletSnapshot: wallets.map((w) => ({
       id: w.id,
       name: w.name,

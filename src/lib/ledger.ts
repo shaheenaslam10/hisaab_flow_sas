@@ -751,10 +751,8 @@ export async function voidAndReverseTransaction(
   txId: string,
   reason?: string
 ): Promise<{ voided: TransactionDTO; reversal: TransactionDTO }> {
-  const lockKey = `void:${access.workspace.id}:${txId}`;
-
   const result = await db.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+    await tx.$queryRaw`SELECT id FROM \`Transaction\` WHERE id = ${txId} FOR UPDATE`;
 
     const existing = await tx.transaction.findFirst({
       where: {

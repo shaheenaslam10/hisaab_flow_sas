@@ -82,9 +82,9 @@ export async function GET(
 
     if (q) {
       where.OR = [
-        { code: { contains: q, mode: "insensitive" } },
-        { title: { contains: q, mode: "insensitive" } },
-        { description: { contains: q, mode: "insensitive" } },
+        { code: { contains: q } },
+        { title: { contains: q } },
+        { description: { contains: q } },
       ];
     }
 
@@ -127,7 +127,6 @@ export async function GET(
       count: serialized.length,
       canViewProfit: access.canViewProfit,
       canWriteUnits:
-        access.isSuperAdmin ||
         (!access.isCustodianScoped && !access.isContributorScoped),
     });
   } catch (error) {
@@ -175,7 +174,12 @@ export async function POST(
       const code =
         input.code && input.code.trim().length > 0
           ? input.code.trim().toUpperCase()
-          : await generateNextUnitCode(workspaceId, input.mode, tx);
+          : await generateNextUnitCode(
+              workspaceId,
+              input.mode,
+              tx,
+              access.workspace.template
+            );
 
       const duplicate = await tx.unit.findUnique({
         where: { workspaceId_code: { workspaceId, code } },

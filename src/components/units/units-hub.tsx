@@ -8,6 +8,7 @@ import {
   Layers,
   PackageCheck,
   Plus,
+  ReceiptText,
   Search,
   Sparkles,
   Truck,
@@ -22,8 +23,12 @@ import {
 } from "@/lib/i18n";
 import { NewUnitDialog } from "@/components/units/new-unit-dialog";
 import { UnitDetailSheet } from "@/components/units/unit-detail-sheet";
+import { InvoiceBuilderSheet } from "@/components/units/invoice-builder-sheet";
+import { InvoicePreviewDialog } from "@/components/units/invoice-preview-dialog";
+import type { SalesInvoiceDTO } from "@/lib/invoices";
 import {
   formatPKR,
+  formatShortDate,
   type PartyBalanceItem,
   type WalletBalanceItem,
 } from "@/lib/ledger-types";
@@ -80,8 +85,31 @@ export function UnitsHub() {
   const [selectedUnitId, setSelectedUnitId] = React.useState<string | null>(
     openParam
   );
+  const [invoiceBuilderOpen, setInvoiceBuilderOpen] = React.useState(false);
+  const [previewInvoice, setPreviewInvoice] =
+    React.useState<SalesInvoiceDTO | null>(null);
+  const [recentInvoices, setRecentInvoices] = React.useState<SalesInvoiceDTO[]>(
+    []
+  );
 
   const workspaceId = activeWorkspace?.id ?? null;
+
+  React.useEffect(() => {
+    if (!workspaceId) return;
+    let cancelled = false;
+    fetch(`/api/v1/workspaces/${workspaceId}/invoices?limit=6`, {
+      credentials: "include",
+      cache: "no-store",
+    })
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((payload: { data?: SalesInvoiceDTO[] }) => {
+        if (!cancelled) setRecentInvoices(payload.data ?? []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId, dataRevision]);
 
   // Load wallets & parties for drawers
   React.useEffect(() => {
@@ -188,14 +216,24 @@ export function UnitsHub() {
         </div>
 
         {canWriteUnits ? (
-          <button
-            type="button"
-            onClick={() => setNewDialogOpen(true)}
-            className="bento-pill bento-press inline-flex min-h-11 cursor-pointer items-center gap-2 self-start rounded-xl bg-cobalt px-4 font-display text-sm font-bold text-white hover:bg-cobalt/90 sm:self-auto"
-          >
-            <Plus className="size-4" />
-            <span>{t("units.newUnitBtn")}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={() => setInvoiceBuilderOpen(true)}
+              className="bento-pill bento-press inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-mint px-4 font-display text-sm font-extrabold text-[#141413] hover:bg-mint/90"
+            >
+              <ReceiptText className="size-4" />
+              <span>{t("inv.newBillBtn")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setNewDialogOpen(true)}
+              className="bento-pill bento-press inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-cobalt px-4 font-display text-sm font-bold text-white hover:bg-cobalt/90"
+            >
+              <Plus className="size-4" />
+              <span>{t("units.newUnitBtn")}</span>
+            </button>
+          </div>
         ) : null}
       </section>
 
@@ -388,6 +426,56 @@ export function UnitsHub() {
           })}
         </div>
       )}
+
+      {recentInvoices.length > 0 ? (
+        <section className="bento-card p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <ReceiptText className="size-4 text-cobalt" />
+            <h2 className="font-display text-sm font-extrabold text-foreground">
+              {t("inv.recentInvoices")} ({recentInvoices.length})
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {recentInvoices.map((inv) => (
+              <button
+                key={inv.id}
+                type="button"
+                onClick={() => setPreviewInvoice(inv)}
+                className="bento-press flex cursor-pointer items-center justify-between gap-2 rounded-xl border-[1.5px] border-border/35 bg-background px-3 py-2.5 text-start hover:bg-mint/20"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-display text-xs font-extrabold text-foreground">
+                    {inv.invoiceNumber}
+                    {inv.customerName ? ` · ${inv.customerName}` : ""}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {formatShortDate(inv.issuedAt)} · {inv.items.length} item
+                    {inv.items.length === 1 ? "" : "s"}
+                  </p>
+                </div>
+                <span
+                  dir="ltr"
+                  className="tabular-nums shrink-0 font-display text-xs font-extrabold text-foreground"
+                >
+                  {formatPKR(inv.totalAmount)}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      <InvoiceBuilderSheet
+        open={invoiceBuilderOpen}
+        onOpenChange={setInvoiceBuilderOpen}
+        onCreated={(inv) => setPreviewInvoice(inv)}
+      />
+
+      <InvoicePreviewDialog
+        invoice={previewInvoice}
+        workspaceName={activeWorkspace.name}
+        onClose={() => setPreviewInvoice(null)}
+      />
 
       <NewUnitDialog
         open={newDialogOpen}

@@ -110,7 +110,6 @@ export async function PATCH(req: Request) {
           email: true,
           phone: true,
           preferredLocale: true,
-          isSuperAdmin: true,
           isActive: true,
           createdAt: true,
         },

@@ -39,7 +39,7 @@ export async function GET(
     const where: Prisma.AuditLogWhereInput = {
       workspaceId,
       ...(actionFilter
-        ? { action: { contains: actionFilter, mode: "insensitive" } }
+        ? { action: { contains: actionFilter } }
         : {}),
     };
 

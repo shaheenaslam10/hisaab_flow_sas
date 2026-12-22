@@ -1,13 +1,10 @@
 import "dotenv/config";
 import crypto from "node:crypto";
 import { promisify } from "node:util";
-import { PrismaPg } from "@prisma/adapter-pg";
-import { Pool } from "pg";
-import { Prisma, PrismaClient } from "../src/generated/prisma/client";
+import { db as prisma } from "../src/lib/db";
+import { Prisma } from "../src/generated/prisma/client";
 import {
   DEFAULT_INDUSTRY_TEMPLATES,
-  seedDefaultCategories,
-  seedStarterWallet,
 } from "../src/lib/template-seeds";
 
 const scryptAsync = promisify(crypto.scrypt);
@@ -27,8 +24,8 @@ async function main() {
   const missing: string[] = [];
   if (!connectionString) missing.push("DATABASE_URL");
   if (!adminEmail) missing.push("ADMIN_EMAIL");
-  if (!adminPassword || adminPassword.length < 8) {
-    missing.push("ADMIN_PASSWORD (min 8 characters)");
+  if (!adminPassword || adminPassword.length < 14) {
+    missing.push("ADMIN_PASSWORD (min 14 characters)");
   }
 
   if (missing.length > 0) {
@@ -36,10 +33,6 @@ async function main() {
       `Production seed aborted. Missing required environment variables: ${missing.join(", ")}`
     );
   }
-
-  const pool = new Pool({ connectionString });
-  const adapter = new PrismaPg(pool);
-  const prisma = new PrismaClient({ adapter });
 
   try {
     // 1. Upsert the 5 global Industry Templates idempotently
@@ -68,81 +61,22 @@ async function main() {
       });
     }
 
-    // 2. Upsert the real Platform Super Admin user (never creates demo password123 users)
-    const passwordHash = await hashPassword(adminPassword!);
-    const adminUser = await prisma.user.upsert({
+    // Provision only. Re-seeding must never reset an existing platform password.
+    await prisma.platformAdmin.upsert({
       where: { email: adminEmail! },
-      update: {
-        name: adminName,
-        passwordHash,
-        isSuperAdmin: true,
-        isActive: true,
-        deletedAt: null,
-      },
+      update: {},
       create: {
         name: adminName,
         email: adminEmail!,
-        passwordHash,
-        isSuperAdmin: true,
-        isActive: true,
+        passwordHash: await hashPassword(adminPassword!),
       },
     });
-
-    // 3. Ensure default Tenant + starter Workspace exist for the Super Admin
-    let tenant = await prisma.tenant.findFirst({
-      where: { ownerUserId: adminUser.id, deletedAt: null },
-      orderBy: { createdAt: "asc" },
-    });
-
-    if (!tenant) {
-      tenant = await prisma.tenant.create({
-        data: {
-          name: `${adminName}'s Organization`,
-          plan: "ENTERPRISE",
-          ownerUserId: adminUser.id,
-          aiMonthlyQuota: 1000,
-        },
-      });
-    }
-
-    const existingMembership = await prisma.workspaceMember.findFirst({
-      where: {
-        userId: adminUser.id,
-        deletedAt: null,
-        workspace: { tenantId: tenant.id, deletedAt: null },
-      },
-    });
-
-    if (!existingMembership) {
-      const workspace = await prisma.workspace.create({
-        data: {
-          tenantId: tenant.id,
-          name: "Main Workspace",
-          type: "BUSINESS",
-          template: "CUSTOM",
-          currency: "PKR",
-        },
-      });
-
-      await prisma.workspaceMember.create({
-        data: {
-          workspaceId: workspace.id,
-          userId: adminUser.id,
-          role: "PRIMARY_OWNER",
-          canViewProfit: true,
-        },
-      });
-
-      await seedDefaultCategories(workspace.id, workspace.template);
-      await seedStarterWallet(workspace.id, adminUser.id, workspace.template);
-    }
 
     console.log(
       `Production seed complete: ${DEFAULT_INDUSTRY_TEMPLATES.length} templates + Super Admin (${adminEmail}) ready.`
     );
   } finally {
     await prisma.$disconnect();
-    await pool.end();
   }
 }
 

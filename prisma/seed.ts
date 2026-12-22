@@ -1,8 +1,7 @@
 import "dotenv/config";
 import crypto from "node:crypto";
 import { promisify } from "node:util";
-import { PrismaPg } from "@prisma/adapter-pg";
-import { Pool } from "pg";
+import { db as prisma } from "../src/lib/db";
 import {
   Prisma,
   PrismaClient,
@@ -72,15 +71,6 @@ async function seedCategoriesForWorkspace(
 }
 
 async function main() {
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) {
-    throw new Error("DATABASE_URL is required to run prisma/seed.ts");
-  }
-
-  const pool = new Pool({ connectionString });
-  const adapter = new PrismaPg(pool);
-  const prisma = new PrismaClient({ adapter });
-
   try {
     const demoPasswordHash = await hashPassword("password123");
 
@@ -89,7 +79,6 @@ async function main() {
       update: {
         name: "You (Platform Owner)",
         phone: "+923001110001",
-        isSuperAdmin: true,
         isActive: true,
         deletedAt: null,
       },
@@ -98,7 +87,6 @@ async function main() {
         email: "owner@hisaabflow.local",
         phone: "+923001110001",
         passwordHash: demoPasswordHash,
-        isSuperAdmin: true,
         isActive: true,
       },
     });
@@ -108,7 +96,6 @@ async function main() {
       update: {
         name: "Father",
         phone: "+923001110002",
-        isSuperAdmin: false,
         isActive: true,
         deletedAt: null,
       },
@@ -117,7 +104,6 @@ async function main() {
         email: "father@hisaabflow.local",
         phone: "+923001110002",
         passwordHash: demoPasswordHash,
-        isSuperAdmin: false,
         isActive: true,
       },
     });
@@ -127,7 +113,6 @@ async function main() {
       update: {
         name: "Brother",
         phone: "+923001110003",
-        isSuperAdmin: false,
         isActive: true,
         deletedAt: null,
       },
@@ -136,7 +121,6 @@ async function main() {
         email: "brother@hisaabflow.local",
         phone: "+923001110003",
         passwordHash: demoPasswordHash,
-        isSuperAdmin: false,
         isActive: true,
       },
     });
@@ -146,7 +130,6 @@ async function main() {
       update: {
         name: "Ustad Rafiq (Polish Team)",
         phone: "+923001110004",
-        isSuperAdmin: false,
         isActive: true,
         deletedAt: null,
       },
@@ -155,7 +138,6 @@ async function main() {
         email: "rafiq@hisaabflow.local",
         phone: "+923001110004",
         passwordHash: demoPasswordHash,
-        isSuperAdmin: false,
         isActive: true,
       },
     });
@@ -1681,7 +1663,6 @@ async function main() {
     console.log("Seeded Al-Madina Furniture & Family (Sprint 1–6) successfully.");
   } finally {
     await prisma.$disconnect();
-    await pool.end();
   }
 }
 

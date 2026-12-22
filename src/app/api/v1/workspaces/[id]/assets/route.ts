@@ -44,7 +44,6 @@ export async function GET(
     return apiSuccess(assets, {
       count: assets.length,
       canManageAssets:
-        access.isSuperAdmin ||
         (!access.isCustodianScoped && !access.isContributorScoped),
     });
   } catch (error) {

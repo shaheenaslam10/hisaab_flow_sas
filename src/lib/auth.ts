@@ -18,7 +18,6 @@ export type AuthenticatedUser = Pick<
   | "phone"
   | "email"
   | "preferredLocale"
-  | "isSuperAdmin"
   | "isActive"
   | "createdAt"
 >;
@@ -163,7 +162,6 @@ export async function requireAuth(req: Request): Promise<AuthContext> {
           phone: true,
           email: true,
           preferredLocale: true,
-          isSuperAdmin: true,
           isActive: true,
           deletedAt: true,
           createdAt: true,

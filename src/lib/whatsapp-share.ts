@@ -94,6 +94,7 @@ export function formatSettlementSlipWhatsApp(params: {
   approvedLogsTotal: string;
   kharchaDeducted: string;
   netPaidAmount: string;
+  priorBalanceAmount?: string | null;
   direction: SettlementDirection;
   settledAt: string;
   notes?: string | null;
@@ -103,6 +104,14 @@ export function formatSettlementSlipWhatsApp(params: {
       ? "Paid to Party (Adaiygi)"
       : "Received from Party (Vasooli)";
 
+  const approvedNum = Number(params.approvedLogsTotal) || 0;
+  const kharchaNum = Number(params.kharchaDeducted) || 0;
+  const netNum = Number(params.netPaidAmount) || 0;
+  const computedPrior =
+    params.priorBalanceAmount !== undefined && params.priorBalanceAmount !== null
+      ? Number(params.priorBalanceAmount) || 0
+      : Math.round((netNum - (approvedNum - kharchaNum)) * 100) / 100;
+
   const lines = [
     `*${params.workspaceName} — Settlement Slip*`,
     `Name: *${params.partyName}*`,
@@ -110,6 +119,11 @@ export function formatSettlementSlipWhatsApp(params: {
     `Date: ${formatDateCompact(params.settledAt)}`,
     "",
     `• Approved Work / Share: ${formatRs(params.approvedLogsTotal)}`,
+    ...(Math.abs(computedPrior) > 0.01
+      ? [
+          `• Previous Carried Balance: ${computedPrior >= 0 ? "+" : "-"}${formatRs(Math.abs(computedPrior))}`,
+        ]
+      : []),
     `• Kharcha / Advance Deducted: ${formatRs(params.kharchaDeducted)}`,
     `• *${dirLabel}: ${formatRs(params.netPaidAmount)}*`,
   ];
@@ -120,4 +134,78 @@ export function formatSettlementSlipWhatsApp(params: {
 
   lines.push("", "Shared via HisaabFlow");
   return lines.join("\n");
+}
+
+export function formatSalesInvoiceWhatsApp(params: {
+  workspaceName: string;
+  invoiceNumber: string;
+  issuedAt: string;
+  customerName?: string | null;
+  items: Array<{
+    description: string;
+    quantity: string | number;
+    unitPrice: string | number;
+    lineTotal: string | number;
+  }>;
+  subtotal: string | number;
+  discountAmount: string | number;
+  totalAmount: string | number;
+  paidAmount: string | number;
+  dueAmount: string | number;
+  notes?: string | null;
+}): string {
+  const discountNum = Number(params.discountAmount) || 0;
+  const dueNum = Number(params.dueAmount) || 0;
+
+  const itemLines = params.items.map(
+    (item, idx) =>
+      `${idx + 1}. ${item.description} (${item.quantity} × ${formatRs(item.unitPrice)}) = ${formatRs(item.lineTotal)}`
+  );
+
+  const lines = [
+    `*${params.workspaceName} — Invoice ${params.invoiceNumber}*`,
+    `Date: ${formatDateCompact(params.issuedAt)}`,
+    ...(params.customerName ? [`Customer: *${params.customerName}*`] : []),
+    "",
+    ...itemLines,
+    "",
+    `Subtotal: ${formatRs(params.subtotal)}`,
+    ...(discountNum > 0 ? [`Discount: -${formatRs(discountNum)}`] : []),
+    `*Net Total: ${formatRs(params.totalAmount)}*`,
+    `Paid: ${formatRs(params.paidAmount)}`,
+    ...(dueNum > 0
+      ? [`*Balance Due (Baqaya): ${formatRs(dueNum)}*`]
+      : ["Status: *PAID IN FULL*"]),
+  ];
+
+  if (params.notes) {
+    lines.push(`Note: ${params.notes}`);
+  }
+
+  lines.push("", "Thank you! — Shared via HisaabFlow");
+  return lines.join("\n");
+}
+
+export function formatWorkspaceInviteWhatsApp(params: {
+  workspaceName: string;
+  roleLabel: string;
+  inviteUrl: string;
+  locale?: "en" | "ur";
+}): string {
+  if (params.locale === "ur") {
+    return [
+      `السلام علیکم! آپ کو *${params.workspaceName}* میں بطور *${params.roleLabel}* شامل ہونے کی دعوت دی گئی ہے۔`,
+      "",
+      `شامل ہونے کے لیے اس لنک پر کلک کریں:`,
+      params.inviteUrl,
+      "",
+      "HisaabFlow",
+    ].join("\n");
+  }
+  return [
+    `Assalam-o-Alaikum! You're invited to join *${params.workspaceName}* on HisaabFlow as *${params.roleLabel}*.`,
+    "",
+    `Tap this link to accept and set up your login:`,
+    params.inviteUrl,
+  ].join("\n");
 }

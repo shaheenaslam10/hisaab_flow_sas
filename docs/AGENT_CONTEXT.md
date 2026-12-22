@@ -37,7 +37,7 @@ A multi-tenant SaaS (Web + Android via Capacitor from one codebase) uniting mult
   > `CONTRIBUTOR` (worker/driver mobile portal: logs work/trips + photos, views own kharcha & pending balance)
 
 ## 4. Tech Stack & Coding Standards
-- **Stack:** Next.js (App Router, TypeScript) + Tailwind CSS + shadcn/ui + Lucide Icons + Prisma + PostgreSQL + Zod + Capacitor (Android).
+- **Stack:** Next.js (App Router, TypeScript) + Tailwind CSS + shadcn/ui + Lucide Icons + Prisma + MySQL + Zod + Capacitor (Android).
 - **Code Style:** Straightforward, clean, human-like code. No over-engineered abstractions, no `any` types, keep functions concise and modular.
 - **API Pattern:** REST routes under `/api/v1/*` with Zod schemas, RBAC middleware guard on every endpoint, and standard `{ data, error, meta }` JSON envelopes.
 - **Media:** Compress uploaded photos client-side to WebP (<400KB) before uploading.

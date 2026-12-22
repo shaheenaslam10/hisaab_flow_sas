@@ -14,6 +14,7 @@ export interface AgreementSummaryItem {
   workspaceId: string;
   partyId: string;
   partyName: string;
+  partyPhone: string | null;
   partyType: PartyType;
   linkedUserId: string | null;
   title: string;

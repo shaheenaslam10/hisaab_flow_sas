@@ -1,10 +1,9 @@
 import { apiSuccess, handleApiError } from "@/lib/api";
-import { requireAuth } from "@/lib/auth";
 import { listIndustryTemplates } from "@/lib/super-admin";
 
-export async function GET(req: Request) {
+// Public read-only catalog of active industry templates (powers /register and + Create New Space)
+export async function GET() {
   try {
-    await requireAuth(req);
     const templates = await listIndustryTemplates({ activeOnly: true });
     return apiSuccess(templates);
   } catch (error) {

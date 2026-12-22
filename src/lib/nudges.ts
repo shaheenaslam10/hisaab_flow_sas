@@ -8,6 +8,7 @@ import {
 } from "@/lib/ledger";
 import type { WorkspaceAccessContext } from "@/lib/rbac";
 import { listWorkspaceAssets, listWorkspaceSchedules } from "@/lib/schedules";
+import { listCategoryBudgets } from "@/lib/budgets";
 import { getWorkspaceInventorySignals } from "@/lib/units";
 import type { SmartNudgeItem, SmartNudgePriority } from "@/lib/plan-types";
 
@@ -71,6 +72,7 @@ export async function getWorkspaceSmartNudges(
     agreements,
     pendingTxCount,
     pendingWorkLogCount,
+    budgets,
   ] = await Promise.all([
     listWorkspaceSchedules(workspaceId),
     listWorkspaceAssets(workspaceId),
@@ -78,6 +80,7 @@ export async function getWorkspaceSmartNudges(
     listAgreementSummaries(workspaceId, viewerScope),
     db.transaction.count({ where: { workspaceId, status: "PENDING" } }),
     db.workLog.count({ where: { workspaceId, status: "PENDING" } }),
+    listCategoryBudgets(workspaceId),
   ]);
 
   const nudges: SmartNudgeItem[] = [];
@@ -183,6 +186,23 @@ export async function getWorkspaceSmartNudges(
       priority: "INFO",
       title: `${totalPending} approval${totalPending === 1 ? "" : "s"} waiting`,
       subtitle: "Review field work logs and pending entries in 1 tap",
+    });
+  }
+
+  // 6. Monthly Category Budget Warnings & Exceeded Alerts
+  for (const budget of budgets) {
+    if (budget.status === "OK") continue;
+    nudges.push({
+      id: `budget-${budget.id}`,
+      type: "BUDGET_ALERT",
+      priority: budget.status === "EXCEEDED" ? "URGENT" : "ACTION",
+      title:
+        budget.status === "EXCEEDED"
+          ? `${budget.categoryName} budget exceeded (${budget.pctUsed}%)`
+          : `${budget.categoryName} budget at ${budget.pctUsed}%`,
+      subtitle: `Spent Rs. ${Number(budget.actualSpent).toLocaleString("en-PK")} of Rs. ${Number(budget.monthlyLimit).toLocaleString("en-PK")} monthly cap`,
+      amount: budget.actualSpent,
+      entityId: budget.id,
     });
   }
 

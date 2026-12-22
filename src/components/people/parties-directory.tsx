@@ -13,6 +13,7 @@ import {
 import { useWorkspace } from "@/components/shell/workspace-context";
 import { useLanguage } from "@/components/shell/language-context";
 import { getPartyTypeLabel } from "@/lib/i18n";
+import { getWorkspaceUiProfile } from "@/lib/workspace-modules";
 import { PartyKhattaSheet } from "@/components/people/party-khatta-sheet";
 import { formatPKR, type PartyBalanceItem } from "@/lib/ledger-types";
 
@@ -31,17 +32,21 @@ function AddPartyDrawer({
   onOpenChange,
   workspaceId,
   workspaceName,
+  isHomeMode,
   onAdded,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   workspaceId: string;
   workspaceName: string;
+  isHomeMode: boolean;
   onAdded: () => void;
 }) {
   const { locale, t } = useLanguage();
   const [name, setName] = React.useState("");
-  const [type, setType] = React.useState<PartyType>("CUSTOMER");
+  const [type, setType] = React.useState<PartyType>(
+    isHomeMode ? "PERSONAL" : "CUSTOMER"
+  );
   const [phone, setPhone] = React.useState("");
   const [openingBalance, setOpeningBalance] = React.useState("0");
   const [notes, setNotes] = React.useState("");
@@ -105,7 +110,8 @@ function AddPartyDrawer({
             {t("party.addBtn")}
           </SheetTitle>
           <SheetDescription className="text-sm text-muted-foreground">
-            {t("party.addDesc")} {workspaceName}.
+            {isHomeMode ? t("party.addDescHome") : t("party.addDesc")}{" "}
+            {workspaceName}.
           </SheetDescription>
         </SheetHeader>
 
@@ -123,7 +129,11 @@ function AddPartyDrawer({
             <input
               id="party-name"
               type="text"
-              placeholder={t("party.namePlaceholder")}
+              placeholder={
+                isHomeMode
+                  ? t("party.namePlaceholderHome")
+                  : t("party.namePlaceholder")
+              }
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="min-h-11 w-full rounded-xl border-[1.5px] border-border bg-background px-3.5 text-sm text-foreground focus:outline-2 focus:outline-cobalt"
@@ -297,6 +307,11 @@ export function PartiesDirectory() {
 
   if (!activeWorkspace) return null;
 
+  const isHomeMode = getWorkspaceUiProfile(activeWorkspace).hideGiveKharcha;
+  const filterTypes: PartyType[] = isHomeMode
+    ? ["PERSONAL", "LANDLORD", "SUPPLIER"]
+    : PARTY_TYPES.slice(0, 5);
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -312,7 +327,7 @@ export function PartiesDirectory() {
           >
             {t("common.all")}
           </button>
-          {PARTY_TYPES.slice(0, 5).map((pt) => (
+          {filterTypes.map((pt) => (
             <button
               key={pt}
               type="button"
@@ -373,7 +388,7 @@ export function PartiesDirectory() {
               {t("party.emptyTitle")}
             </p>
             <p className="mt-1 text-sm text-muted-foreground">
-              {t("party.emptyDesc")}
+              {isHomeMode ? t("party.emptyDescHome") : t("party.emptyDesc")}
             </p>
           </div>
         ) : (
@@ -484,6 +499,7 @@ export function PartiesDirectory() {
         onOpenChange={setDrawerOpen}
         workspaceId={activeWorkspace.id}
         workspaceName={activeWorkspace.name}
+        isHomeMode={isHomeMode}
         onAdded={bumpDataRevision}
       />
 

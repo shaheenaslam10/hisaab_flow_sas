@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { TenantPlan } from "@/generated/prisma/client";
 import { ApiError, apiSuccess, handleApiError } from "@/lib/api";
-import { writeAuditLog } from "@/lib/audit";
+import { writePlatformAudit } from "@/lib/platform-auth";
 import { db } from "@/lib/db";
 import { requireSuperAdmin } from "@/lib/super-admin";
 
@@ -48,13 +48,26 @@ export async function PATCH(
       throw new ApiError(404, "TENANT_NOT_FOUND", "Tenant not found");
     }
 
+const DEFAULT_QUOTA_BY_PLAN: Record<TenantPlan, number> = {
+  FREE: 100,
+  PRO: 1000,
+  ENTERPRISE: 10000,
+};
+
+    const resolvedQuota =
+      input.aiMonthlyQuota !== undefined
+        ? input.aiMonthlyQuota
+        : input.plan !== undefined && input.plan !== existing.plan
+          ? DEFAULT_QUOTA_BY_PLAN[input.plan]
+          : undefined;
+
     const updated = await db.$transaction(async (tx) => {
       const row = await tx.tenant.update({
         where: { id: tenantId },
         data: {
           ...(input.plan !== undefined ? { plan: input.plan } : {}),
-          ...(input.aiMonthlyQuota !== undefined
-            ? { aiMonthlyQuota: input.aiMonthlyQuota }
+          ...(resolvedQuota !== undefined
+            ? { aiMonthlyQuota: resolvedQuota }
             : {}),
           ...(input.resetAiUsage
             ? { aiCallsUsed: 0, aiQuotaResetAt: new Date() }
@@ -74,11 +87,9 @@ export async function PATCH(
         },
       });
 
-      await writeAuditLog(
+      await writePlatformAudit(
         {
-          tenantId: existing.id,
-          workspaceId: null,
-          actorUserId: user.id,
+          adminId: user.id,
           action: "ADMIN_TENANT_UPDATED",
           entityType: "Tenant",
           entityId: existing.id,

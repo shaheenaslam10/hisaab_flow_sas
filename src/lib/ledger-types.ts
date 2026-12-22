@@ -131,7 +131,7 @@ export interface WorkspaceSummaryData {
   };
   permissions: {
     memberRole: WorkspaceRole | null;
-    effectiveRole: WorkspaceRole | "SUPER_ADMIN";
+    effectiveRole: WorkspaceRole;
     canViewProfit: boolean;
     canApprove: boolean;
     canVoid: boolean;

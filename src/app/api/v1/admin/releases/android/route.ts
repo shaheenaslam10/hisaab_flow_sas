@@ -1,6 +1,5 @@
 import { ApiError, apiSuccess, handleApiError } from "@/lib/api";
-import { writeAuditLog } from "@/lib/audit";
-import { db } from "@/lib/db";
+import { writePlatformAudit } from "@/lib/platform-auth";
 import { saveAndroidRelease } from "@/lib/releases";
 import { requireSuperAdmin } from "@/lib/super-admin";
 
@@ -51,27 +50,18 @@ export async function POST(req: Request) {
       releaseNotes,
     });
 
-    const platformTenant = await db.tenant.findFirst({
-      where: { deletedAt: null },
-      orderBy: { createdAt: "asc" },
-      select: { id: true },
-    });
 
-    if (platformTenant) {
-      await writeAuditLog({
-        tenantId: platformTenant.id,
-        workspaceId: null,
-        actorUserId: user.id,
-        action: "ADMIN_ANDROID_APK_UPLOADED",
-        entityType: "AndroidRelease",
-        entityId: saved.version ?? "latest",
-        metadata: {
-          version: saved.version,
-          fileName: saved.fileName,
-          sizeBytes: saved.sizeBytes,
-        },
-      });
-    }
+    await writePlatformAudit({
+      adminId: user.id,
+      action: "ADMIN_ANDROID_APK_UPLOADED",
+      entityType: "AndroidRelease",
+      entityId: saved.version ?? "latest",
+      metadata: {
+        version: saved.version,
+        fileName: saved.fileName,
+        sizeBytes: saved.sizeBytes,
+      },
+    });
 
     return apiSuccess(saved, {}, 201);
   } catch (error) {

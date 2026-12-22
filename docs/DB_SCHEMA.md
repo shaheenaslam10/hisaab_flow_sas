@@ -1,7 +1,11 @@
 # Database Schema — HisaabFlow
 
-> Status: **Sprint 8 Complete (Urdu/English RTL Toggle, Cloudflare R2/S3 Storage, QR Unit Tags & Daily Digest Engine)**
-> Engine: PostgreSQL via Prisma 7.10.1 (`prisma/schema.prisma`, `prisma7.config.ts`, `@prisma/adapter-pg`). Money uses `@db.Decimal(14, 2)`, qty `@db.Decimal(12, 2)`, pct `@db.Decimal(5, 2)`.
+> Status: **Sprint 11 Complete (Multi-Item Branded Invoices, Proportional Stock COGS, Home Monthly Budgets & Member Spend, 1-Tap Invite Links, Plan Enforcement & Full Workspace Backup)**
+> Engine: MySQL via Prisma 7.10.1 (`prisma/schema.prisma`, `prisma.config.ts`, `@prisma/adapter-mariadb`). Money uses `@db.Decimal(14, 2)`, qty `@db.Decimal(12, 2)`, pct `@db.Decimal(5, 2)`.
+
+## Platform access
+
+PlatformAdmin stores the administrator email, password hash, enabled state and sign-in lockout. PlatformSession holds a hashed eight-hour session token. PlatformAudit records administrator actions separately from workspace audits. The platform tables have no membership or ownership relationship to client users. The same email can exist once in each account table. The former User.isSuperAdmin column is ignored for compatibility with older databases.
 
 ## Enums
 - `TenantPlan`: `FREE` | `PRO` | `ENTERPRISE`
@@ -33,10 +37,10 @@
 
 | Model | Key Columns | Relations & Constraints |
 | :--- | :--- | :--- |
-| `User` | `id`, `name`, `phone?` (unique), `email?` (unique), `passwordHash`, `preferredLocale` (`"en"`/`"ur"`), `isSuperAdmin`, `isActive`, `deletedAt?`, timestamps | Has many `Session`, `Tenant`, `WorkspaceMember`, `AuditLog`, `Wallet`, `Party`, `Transaction`, `UnitCost`, `Attachment`, `WorkLog`, `Settlement`, `AssetEvent` |
+| `User` | `id`, `name`, `phone?` (unique), `email?` (unique), `passwordHash`, `preferredLocale` (`"en"`/`"ur"`), `isActive`, `deletedAt?`, timestamps | Has many `Session`, `Tenant`, `WorkspaceMember`, `AuditLog`, `Wallet`, `Party`, `Transaction`, `UnitCost`, `Attachment`, `WorkLog`, `Settlement`, `AssetEvent` |
 | `Session` | `id`, `tokenHash` (unique), `userId`, `expiresAt`, `userAgent?`, `createdAt` | Belongs to `User` (cascade); indexes on `userId`, `expiresAt` |
 | `Tenant` | `id`, `name`, `plan`, `ownerUserId`, `isSuspended`, `aiMonthlyQuota`, `aiCallsUsed`, `aiQuotaResetAt`, `deletedAt?`, timestamps | Belongs to `User`; has many `Workspace`, `AuditLog` |
-| `Workspace` | `id`, `tenantId`, `name`, `type`, `template`, `currency` (`"PKR"`), `isActive`, `deletedAt?`, timestamps | Belongs to `Tenant`; owns all workspace-scoped models (`RecurringSchedule`, `AssetLease`, `AssetEvent`, etc.) |
+| `Workspace` | `id`, `tenantId`, `name`, `type`, `template`, `currency` (`"PKR"`), `enabledModules?` (`Json`), `isActive`, `deletedAt?`, timestamps | Belongs to `Tenant`; owns all workspace-scoped models (`RecurringSchedule`, `AssetLease`, `AssetEvent`, etc.) |
 | `WorkspaceMember` | `id`, `workspaceId`, `userId`, `role`, `scopeNote?`, `canViewProfit`, `isActive`, `deletedAt?`, timestamps | `@@unique([workspaceId, userId])`; index on `userId` |
 | `AuditLog` | `id`, `tenantId`, `workspaceId?`, `actorUserId`, `action`, `entityType`, `entityId`, `metadata` (`Json`), `createdAt` | Append-only; indexes on `(tenantId, createdAt)`, `(workspaceId, createdAt)`, `actorUserId` |
 | `Wallet` | `id`, `workspaceId`, `ownerUserId?`, `name`, `type`, `isExternalCustodian`, `openingBalance`, `isActive`, `deletedAt?`, timestamps | Linked to `TransactionLine`, `UnitCost`, `RecurringSchedule` (default/to), `AssetEvent` |
@@ -53,4 +57,8 @@
 | `RecurringSchedule` | `id`, `workspaceId`, `title`, `kind`, `cadence`, `intervalDays?`, `estimatedAmount`, `isFlexibleEstimate`, `defaultWalletId?`, `toWalletId?`, `defaultCategoryId?`, `defaultPartyId?`, `assetLeaseId?`, `nextDueAt`, `lastConfirmedAt?`, `snoozedUntil?`, `reminderLeadDays`, `notes?`, `isActive`, `deletedAt?`, timestamps | Flexible recurring expenses/transfers with 1-tap confirm & snooze |
 | `AssetLease` | `id`, `workspaceId`, `name`, `assetType`, `depositAmount`, `depositLabel?`, `monthlyRent?`, `landlordPartyId?`, `assignedPartyId?`, `maintenanceCycleMonths?`, `nextMaintenanceDueAt?`, `leaseRenewalDueAt?`, `notes?`, `isActive`, `deletedAt?`, timestamps | Tracks pagri, rent, vehicles & upkeep; has many `AssetEvent`, `RecurringSchedule` |
 | `AssetEvent` | `id`, `workspaceId`, `assetLeaseId`, `eventType`, `title`, `amount`, `occurredAt`, `walletId?`, `partyId?`, `transactionId?`, `notes?`, `createdByUserId`, `createdAt` | Belongs to `AssetLease` (cascade), optional `Wallet`/`Party`/`Transaction`; photos via `Attachment` (`ASSET_EVENT`) |
-| `IndustryTemplate` | `id`, `code` (unique), `name`, `description`, `icon`, `defaultWorkspaceType`, `defaultCategories` (`Json`), `isActive`, timestamps | Global Super Admin managed templates applied non-destructively to workspaces |
+| `IndustryTemplate` | `id`, `code` (unique), `name`, `description`, `icon`, `defaultWorkspaceType`, `defaultCategories` (`Json`), `defaultModules?` (`Json`), `isActive`, timestamps | Global Super Admin managed templates applied non-destructively to workspaces |
+| `CategoryBudget` | `id`, `workspaceId`, `categoryId`, `monthlyLimit`, `alertThresholdPct` (default `80`), timestamps | `@@unique([workspaceId, categoryId])`; powers monthly budget bars, Smart Nudges & Morning Digest |
+| `WorkspaceInvite` | `id`, `token` (unique), `workspaceId`, `role`, `canViewProfit`, `autoCreateCustodianWallet`, `walletName?`, `inviteeLabel?`, `createdById`, `expiresAt`, `acceptedAt?`, `acceptedById?`, `createdAt` | 7-day 1-tap WhatsApp invite links with optional auto-custodian wallet creation on join |
+| `SalesInvoice` | `id`, `workspaceId`, `invoiceNumber`, `partyId?`, `customerName?`, `customerPhone?`, `subtotal`, `discountAmount`, `totalAmount`, `paidAmount`, `dueAmount`, `notes?`, `transactionId?`, `issuedAt`, `createdById`, timestamps | `@@unique([workspaceId, invoiceNumber])`; multi-item branded bills linked atomically to double-entry ledger & stock |
+| `SalesInvoiceItem` | `id`, `invoiceId`, `unitId?`, `description`, `quantity` (`Decimal(12,3)`), `unitPrice`, `unitCost`, `lineTotal` | Belongs to `SalesInvoice` (cascade) and optional `Unit` (proportional COGS stored per line) |

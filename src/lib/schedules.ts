@@ -69,10 +69,12 @@ export function serializeSchedule(
 ): ScheduleItem {
   const isSnoozed = Boolean(s.snoozedUntil && s.snoozedUntil > now);
   const leadCutoff = new Date(now.getTime() + s.reminderLeadDays * DAY_MS);
+  const startOfToday = new Date(now);
+  startOfToday.setHours(0, 0, 0, 0);
   const isDue = s.isActive && !isSnoozed && s.nextDueAt <= leadCutoff;
-  const isOverdue = s.isActive && !isSnoozed && s.nextDueAt < now;
+  const isOverdue = s.isActive && !isSnoozed && s.nextDueAt < startOfToday;
   const overdueDays = isOverdue
-    ? Math.max(1, Math.floor((now.getTime() - s.nextDueAt.getTime()) / DAY_MS))
+    ? Math.max(1, Math.ceil((startOfToday.getTime() - s.nextDueAt.getTime()) / DAY_MS))
     : 0;
 
   return {

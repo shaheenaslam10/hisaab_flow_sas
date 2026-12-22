@@ -9,6 +9,7 @@ import {
   requireAuth,
 } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { assertTenantMemberLimit } from "@/lib/plan-limits";
 import { canManageTargetRole, requireWorkspaceRole } from "@/lib/rbac";
 
 const addMemberSchema = z
@@ -47,7 +48,6 @@ export async function GET(
             name: true,
             email: true,
             phone: true,
-            isSuperAdmin: true,
             isActive: true,
           },
         },
@@ -71,7 +71,6 @@ export async function GET(
       count: formatted.length,
       actorRole: access.effectiveRole,
       canManageMembers:
-        access.isSuperAdmin ||
         access.effectiveRole === "PRIMARY_OWNER" ||
         access.effectiveRole === "CO_OWNER",
     });
@@ -107,7 +106,7 @@ export async function POST(
     const email = input.email ? normalizeIdentifier(input.email) : null;
     const phone = input.phone ? normalizePhone(input.phone) : null;
 
-    const existingUser = await db.user.findFirst({
+    const matchedUsers = await db.user.findMany({
       where: {
         deletedAt: null,
         OR: [
@@ -116,6 +115,21 @@ export async function POST(
         ],
       },
     });
+
+    if (matchedUsers.length > 1) {
+      throw new ApiError(
+        409,
+        "IDENTIFIER_CONFLICT",
+        "That email and phone number belong to two different existing accounts. Enter only one identifier to invite an existing user."
+      );
+    }
+
+    const existingUser = matchedUsers[0] ?? null;
+
+    await assertTenantMemberLimit(
+      access.workspace.tenantId,
+      existingUser?.id ?? null
+    );
 
     if (!existingUser) {
       if (!input.name) {
@@ -196,7 +210,6 @@ export async function POST(
                   name: true,
                   email: true,
                   phone: true,
-                  isSuperAdmin: true,
                   isActive: true,
                 },
               },
@@ -218,7 +231,6 @@ export async function POST(
                   name: true,
                   email: true,
                   phone: true,
-                  isSuperAdmin: true,
                   isActive: true,
                 },
               },

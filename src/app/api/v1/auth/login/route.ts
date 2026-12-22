@@ -63,7 +63,6 @@ export async function POST(req: Request) {
       name: user.name,
       email: user.email,
       phone: user.phone,
-      isSuperAdmin: user.isSuperAdmin,
       isActive: user.isActive,
       createdAt: user.createdAt,
     };

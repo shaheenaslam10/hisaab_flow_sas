@@ -30,6 +30,7 @@ import {
 import { useWorkspace } from "@/components/shell/workspace-context";
 import { useLanguage } from "@/components/shell/language-context";
 import type { I18nKey } from "@/lib/i18n";
+import { getWorkspaceUiProfile } from "@/lib/workspace-modules";
 import { compressImageToWebP } from "@/lib/image-compress";
 import {
   enqueueOfflineRequest,
@@ -189,6 +190,41 @@ function QuickAddPanel({
 }) {
   const { bumpDataRevision, workspaces, activeWorkspace } = useWorkspace();
   const { t } = useLanguage();
+
+  const workspaceProfile = React.useMemo(
+    () => (activeWorkspace ? getWorkspaceUiProfile(activeWorkspace) : null),
+    [activeWorkspace]
+  );
+
+  const isHomeOrPersonal = Boolean(workspaceProfile?.hideGiveKharcha);
+  const isRetail = activeWorkspace?.template === "RETAIL_GENERAL";
+
+  const visibleQuickActions = React.useMemo(
+    () =>
+      QUICK_ACTIONS.filter(
+        (item) => !(isHomeOrPersonal && item.id === "give-kharcha")
+      ).map((item) => {
+        if (!isHomeOrPersonal) return item;
+        if (item.id === "record-sale") {
+          return {
+            ...item,
+            labelKey: "action.addIncome" as I18nKey,
+            helperKey: "qa.helperIncomeHome" as I18nKey,
+          };
+        }
+        if (item.id === "log-expense") {
+          return { ...item, helperKey: "qa.helperExpenseHome" as I18nKey };
+        }
+        if (item.id === "transfer-cash") {
+          return { ...item, helperKey: "qa.helperTransferHome" as I18nKey };
+        }
+        if (item.id === "settle-due") {
+          return { ...item, helperKey: "qa.helperSettleHome" as I18nKey };
+        }
+        return item;
+      }),
+    [isHomeOrPersonal]
+  );
 
   const otherTenantWorkspaces = React.useMemo(
     () =>
@@ -902,7 +938,13 @@ function QuickAddPanel({
           ) : null}
           <div>
             <SheetTitle className="font-display text-xl font-bold tracking-tight text-foreground">
-              {activeConfig ? t(activeConfig.labelKey) : t("nav.quickAdd")}
+              {activeConfig
+                ? t(
+                    isHomeOrPersonal && activeConfig.id === "record-sale"
+                      ? "action.addIncome"
+                      : activeConfig.labelKey
+                  )
+                : t("nav.quickAdd")}
             </SheetTitle>
             <SheetDescription className="text-sm text-muted-foreground">
               {t("qa.postingTo")} {workspaceName}
@@ -930,7 +972,13 @@ function QuickAddPanel({
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <input
               type="text"
-              placeholder={t("qa.smartFillPlaceholder")}
+              placeholder={
+                isHomeOrPersonal
+                  ? t("qa.smartFillHomePlaceholder")
+                  : isRetail
+                    ? t("qa.smartFillRetailPlaceholder")
+                    : t("qa.smartFillPlaceholder")
+              }
               value={smartPrompt}
               onChange={(e) => setSmartPrompt(e.target.value)}
               onKeyDown={(e) => {
@@ -989,32 +1037,65 @@ function QuickAddPanel({
         </div>
 
         {!activeConfig ? (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {QUICK_ACTIONS.map((item) => {
-              const Icon = item.icon;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setStepAction(item.id)}
-                  className="bento-card bento-press flex min-h-16 cursor-pointer items-center gap-3.5 p-3.5 text-start hover:bg-secondary/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
-                >
-                  <span
-                    className={`flex size-11 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-border ${item.accentClass}`}
+          <div className="space-y-3">
+            {otherTenantWorkspaces.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setCrossWorkspaceMode(true);
+                  if (!targetWorkspaceId && otherTenantWorkspaces[0]) {
+                    setTargetWorkspaceId(otherTenantWorkspaces[0].id);
+                  }
+                  setStepAction("transfer-cash");
+                }}
+                className="bento-card bento-press flex min-h-14 w-full cursor-pointer items-center gap-3.5 bg-mint/25 p-3.5 text-start hover:bg-mint/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+              >
+                <span className="flex size-11 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-border bg-cobalt text-white">
+                  <ArrowLeftRight className="size-5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-display text-sm font-extrabold text-foreground">
+                    {t("space.transferOtherSpace")}
+                  </span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {t("space.transferOtherSpaceSub")}
+                  </span>
+                </span>
+              </button>
+            ) : null}
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {visibleQuickActions.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      if (item.id === "transfer-cash") {
+                        setCrossWorkspaceMode(false);
+                      }
+                      setStepAction(item.id);
+                    }}
+                    className="bento-card bento-press flex min-h-16 cursor-pointer items-center gap-3.5 p-3.5 text-start hover:bg-secondary/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
                   >
-                    <Icon className="size-5" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-display text-base font-bold text-foreground">
-                      {t(item.labelKey)}
+                    <span
+                      className={`flex size-11 shrink-0 items-center justify-center rounded-xl border-[1.5px] border-border ${item.accentClass}`}
+                    >
+                      <Icon className="size-5" />
                     </span>
-                    <span className="block truncate text-xs text-muted-foreground">
-                      {t(item.helperKey)}
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-display text-base font-bold text-foreground">
+                        {t(item.labelKey)}
+                      </span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {t(item.helperKey)}
+                      </span>
                     </span>
-                  </span>
-                </button>
-              );
-            })}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">

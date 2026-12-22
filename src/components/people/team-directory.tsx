@@ -6,16 +6,17 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Link2,
   Lock,
   Mail,
   Phone,
   Shield,
-  ShieldCheck,
   UserMinus,
   UserPlus,
   UserRoundCheck,
   Users,
 } from "lucide-react";
+import { InviteLinksPanel } from "@/components/people/invite-links-panel";
 import type { WorkspaceRole } from "@/generated/prisma/client";
 import {
   Dialog,
@@ -34,6 +35,7 @@ import {
 import { useWorkspace } from "@/components/shell/workspace-context";
 import { useLanguage } from "@/components/shell/language-context";
 import { getRoleLabel } from "@/lib/i18n";
+import { getWorkspaceUiProfile } from "@/lib/workspace-modules";
 
 interface MemberDTO {
   id: string;
@@ -49,7 +51,6 @@ interface MemberDTO {
     name: string;
     email: string | null;
     phone: string | null;
-    isSuperAdmin: boolean;
     isActive: boolean;
   };
 }
@@ -81,11 +82,19 @@ function roleBadgeStyle(role: WorkspaceRole): string {
   }
 }
 
+const HOME_ROLES: WorkspaceRole[] = [
+  "PRIMARY_OWNER",
+  "CO_OWNER",
+  "MANAGER",
+  "CUSTODIAN",
+];
+
 function AddMemberDrawer({
   open,
   onOpenChange,
   workspaceId,
   workspaceName,
+  isHomeMode,
   canAssignPrimaryOwner,
   onAdded,
 }: {
@@ -93,6 +102,7 @@ function AddMemberDrawer({
   onOpenChange: (open: boolean) => void;
   workspaceId: string;
   workspaceName: string;
+  isHomeMode: boolean;
   canAssignPrimaryOwner: boolean;
   onAdded: (member: MemberDTO) => void;
 }) {
@@ -101,17 +111,21 @@ function AddMemberDrawer({
   const [phone, setPhone] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
-  const [role, setRole] = React.useState<WorkspaceRole>("CONTRIBUTOR");
+  const [role, setRole] = React.useState<WorkspaceRole>(
+    isHomeMode ? "CO_OWNER" : "MANAGER"
+  );
   const [scopeNote, setScopeNote] = React.useState("");
   const [canViewProfit, setCanViewProfit] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
 
+  const baseRoles = isHomeMode ? HOME_ROLES : ALL_ROLES;
   const assignableRoles = canAssignPrimaryOwner
-    ? ALL_ROLES
-    : ALL_ROLES.filter((r) => r !== "PRIMARY_OWNER");
+    ? baseRoles
+    : baseRoles.filter((r) => r !== "PRIMARY_OWNER");
 
-  const showProfitToggle = role === "CO_OWNER" || role === "PARTNER";
+  const showProfitToggle =
+    !isHomeMode && (role === "CO_OWNER" || role === "PARTNER");
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -192,7 +206,11 @@ function AddMemberDrawer({
             <input
               id="member-name"
               type="text"
-              placeholder={t("team.fullNamePlaceholder")}
+              placeholder={
+                isHomeMode
+                  ? t("team.homeNamePlaceholder")
+                  : t("team.fullNamePlaceholder")
+              }
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="min-h-11 w-full rounded-xl border-[1.5px] border-border bg-background px-3.5 text-sm text-foreground focus:outline-2 focus:outline-cobalt"
@@ -302,7 +320,11 @@ function AddMemberDrawer({
             <input
               id="member-scope"
               type="text"
-              placeholder={t("team.scopePlaceholder")}
+              placeholder={
+                isHomeMode
+                  ? t("team.homeScopePlaceholder")
+                  : t("team.scopePlaceholder")
+              }
               value={scopeNote}
               onChange={(e) => setScopeNote(e.target.value)}
               className="min-h-11 w-full rounded-xl border-[1.5px] border-border bg-background px-3.5 text-sm text-foreground focus:outline-2 focus:outline-cobalt"
@@ -351,6 +373,7 @@ export function TeamDirectory() {
   const [canManage, setCanManage] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = React.useState(false);
+  const [inviteDialogOpen, setInviteDialogOpen] = React.useState(false);
   const [resetTarget, setResetTarget] = React.useState<MemberDTO | null>(null);
   const [tempPassword, setTempPassword] = React.useState("");
   const [resettingPw, setResettingPw] = React.useState(false);
@@ -426,7 +449,6 @@ export function TeamDirectory() {
   }
 
   const canAssignPrimaryOwner =
-    Boolean(currentUser?.isSuperAdmin) ||
     activeWorkspace.role === "PRIMARY_OWNER";
 
   const updateMember = async (
@@ -489,14 +511,24 @@ export function TeamDirectory() {
         </div>
 
         {canManage ? (
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            className="bento-pill bento-press inline-flex min-h-11 cursor-pointer items-center gap-2 self-start rounded-xl bg-cobalt px-4 font-display text-sm font-bold text-white hover:bg-cobalt/90 sm:self-auto"
-          >
-            <UserPlus className="size-4" />
-            <span>{t("team.addMemberBtn")}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={() => setInviteDialogOpen(true)}
+              className="bento-pill bento-press inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-mint px-4 font-display text-sm font-extrabold text-[#141413] hover:bg-mint/90"
+            >
+              <Link2 className="size-4" />
+              <span>{t("invite.createBtn")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="bento-pill bento-press inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-cobalt px-4 font-display text-sm font-bold text-white hover:bg-cobalt/90"
+            >
+              <UserPlus className="size-4" />
+              <span>{t("team.addMemberBtn")}</span>
+            </button>
+          </div>
         ) : null}
       </section>
 
@@ -583,12 +615,6 @@ export function TeamDirectory() {
                         <span>{getRoleLabel(locale, member.role)}</span>
                       </span>
 
-                      {member.user.isSuperAdmin ? (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-border bg-[#141413] px-2.5 py-0.5 text-[11px] font-bold text-[#FAF8F4] dark:bg-[#F5F3EE] dark:text-[#141413]">
-                          <ShieldCheck className="size-3" />
-                          <span>{t("team.platformOwner")}</span>
-                        </span>
-                      ) : null}
 
                       {!member.isActive ? (
                         <span className="rounded-full border border-border bg-coral/20 px-2.5 py-0.5 text-xs font-bold text-coral-strong">
@@ -610,24 +636,26 @@ export function TeamDirectory() {
                           <span dir="ltr">{member.user.email}</span>
                         </span>
                       ) : null}
-                      <span
-                        className={`inline-flex items-center gap-1 font-semibold ${
-                          member.canViewProfit
-                            ? "text-mint-strong"
-                            : "text-muted-foreground"
-                        }`}
-                      >
-                        {member.canViewProfit ? (
-                          <Eye className="size-3.5" />
-                        ) : (
-                          <EyeOff className="size-3.5" />
-                        )}
-                        <span>
-                          {member.canViewProfit
-                            ? t("team.profitVisible")
-                            : t("team.profitHidden")}
+                      {!getWorkspaceUiProfile(activeWorkspace).hideGiveKharcha ? (
+                        <span
+                          className={`inline-flex items-center gap-1 font-semibold ${
+                            member.canViewProfit
+                              ? "text-mint-strong"
+                              : "text-muted-foreground"
+                          }`}
+                        >
+                          {member.canViewProfit ? (
+                            <Eye className="size-3.5" />
+                          ) : (
+                            <EyeOff className="size-3.5" />
+                          )}
+                          <span>
+                            {member.canViewProfit
+                              ? t("team.profitVisible")
+                              : t("team.profitHidden")}
+                          </span>
                         </span>
-                      </span>
+                      ) : null}
                     </div>
 
                     {member.scopeNote ? (
@@ -660,7 +688,8 @@ export function TeamDirectory() {
                         ))}
                       </select>
 
-                      {profitEditable ? (
+                      {profitEditable &&
+                      !getWorkspaceUiProfile(activeWorkspace).hideGiveKharcha ? (
                         <button
                           type="button"
                           disabled={isBusy}
@@ -685,7 +714,6 @@ export function TeamDirectory() {
                       ) : null}
 
                       {canAssignPrimaryOwner &&
-                      !member.user.isSuperAdmin &&
                       member.user.id !== currentUser?.id ? (
                         <button
                           type="button"
@@ -702,31 +730,33 @@ export function TeamDirectory() {
                         </button>
                       ) : null}
 
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() =>
-                          void updateMember(member.id, {
-                            isActive: !member.isActive,
-                          })
-                        }
-                        className={`bento-press inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border-[1.5px] border-border px-3 text-xs font-bold disabled:opacity-60 ${
-                          member.isActive
-                            ? "bg-card text-coral-strong hover:bg-coral/15"
-                            : "bg-mint text-[#141413]"
-                        }`}
-                      >
-                        {member.isActive ? (
-                          <UserMinus className="size-3.5" />
-                        ) : (
-                          <UserRoundCheck className="size-3.5" />
-                        )}
-                        <span>
-                          {member.isActive
-                            ? t("team.deactivate")
-                            : t("team.reactivate")}
-                        </span>
-                      </button>
+                      {member.user.id !== currentUser?.id ? (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() =>
+                            void updateMember(member.id, {
+                              isActive: !member.isActive,
+                            })
+                          }
+                          className={`bento-press inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border-[1.5px] border-border px-3 text-xs font-bold disabled:opacity-60 ${
+                            member.isActive
+                              ? "bg-card text-coral-strong hover:bg-coral/15"
+                              : "bg-mint text-[#141413]"
+                          }`}
+                        >
+                          {member.isActive ? (
+                            <UserMinus className="size-3.5" />
+                          ) : (
+                            <UserRoundCheck className="size-3.5" />
+                          )}
+                          <span>
+                            {member.isActive
+                              ? t("team.deactivate")
+                              : t("team.reactivate")}
+                          </span>
+                        </button>
+                      ) : null}
                     </div>
                   ) : null}
                 </div>
@@ -736,11 +766,23 @@ export function TeamDirectory() {
         </section>
       )}
 
+      {canManage ? (
+        <InviteLinksPanel
+          workspaceId={activeWorkspace.id}
+          workspaceName={activeWorkspace.name}
+          isHomeMode={getWorkspaceUiProfile(activeWorkspace).hideGiveKharcha}
+          canAssignPrimaryOwner={canAssignPrimaryOwner}
+          openCreateDialog={inviteDialogOpen}
+          onOpenCreateDialogChange={setInviteDialogOpen}
+        />
+      ) : null}
+
       <AddMemberDrawer
         open={drawerOpen}
         onOpenChange={setDrawerOpen}
         workspaceId={activeWorkspace.id}
         workspaceName={activeWorkspace.name}
+        isHomeMode={getWorkspaceUiProfile(activeWorkspace).hideGiveKharcha}
         canAssignPrimaryOwner={canAssignPrimaryOwner}
         onAdded={(added) => {
           setMembers((prev) => {

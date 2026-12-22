@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { compressImageToWebP } from "@/lib/image-compress";
+import { useWorkspace } from "@/components/shell/workspace-context";
 import { useLanguage } from "@/components/shell/language-context";
 import { getUnitModeLabel } from "@/lib/i18n";
 import type { PartyBalanceItem, WalletBalanceItem } from "@/lib/ledger-types";
@@ -38,8 +39,14 @@ export function NewUnitDialog({
   parties: PartyBalanceItem[];
   onCreated: () => void;
 }) {
+  const { activeWorkspace } = useWorkspace();
   const { locale, t } = useLanguage();
-  const [mode, setMode] = React.useState<UnitMode>("REFURBISH");
+  const isFurnitureOrWorkshop =
+    activeWorkspace?.template === "FURNITURE_SHOP" ||
+    activeWorkspace?.template === "WORKSHOP_FLEET";
+  const [mode, setMode] = React.useState<UnitMode>(
+    isFurnitureOrWorkshop ? "REFURBISH" : "STOCK"
+  );
   const [code, setCode] = React.useState("");
   const [title, setTitle] = React.useState("");
   const [description, setDescription] = React.useState("");
@@ -248,7 +255,11 @@ export function NewUnitDialog({
               <input
                 id="nu-title"
                 type="text"
-                placeholder={t("units.titlePlaceholder")}
+                placeholder={
+                  isFurnitureOrWorkshop
+                    ? t("units.titlePlaceholder")
+                    : t("units.retailTitlePlaceholder")
+                }
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 className="min-h-11 w-full rounded-xl border-[1.5px] border-border bg-background px-3.5 text-sm text-foreground focus:outline-2 focus:outline-cobalt"

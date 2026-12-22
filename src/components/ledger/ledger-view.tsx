@@ -25,11 +25,12 @@ import {
 } from "@/components/ui/dialog";
 import { useWorkspace } from "@/components/shell/workspace-context";
 import { useLanguage } from "@/components/shell/language-context";
+import { getTxKindLabel, type I18nKey } from "@/lib/i18n";
+import { getWorkspaceUiProfile } from "@/lib/workspace-modules";
 import type { WorkspaceReportSummaryDTO } from "@/lib/khatta-types";
 import {
   formatPKR,
   formatShortDate,
-  TX_KIND_LABELS,
   type PartyBalanceItem,
   type TransactionItem,
   type WalletBalanceItem,
@@ -61,20 +62,20 @@ type FilterChipId =
   | "SETTLEMENT"
   | "PENDING";
 
-const FILTER_CHIPS: Array<{ id: FilterChipId; label: string }> = [
-  { id: "ALL", label: "All" },
-  { id: "INCOME", label: "Income" },
-  { id: "EXPENSE", label: "Expense" },
-  { id: "TRANSFER", label: "Transfer" },
-  { id: "ADVANCE_KHARCHA", label: "Kharcha" },
-  { id: "SETTLEMENT", label: "Settlement" },
-  { id: "PENDING", label: "Pending" },
+const FILTER_CHIPS: Array<{ id: FilterChipId; labelKey: I18nKey }> = [
+  { id: "ALL", labelKey: "ledger.chipAll" },
+  { id: "INCOME", labelKey: "ledger.chipIncome" },
+  { id: "EXPENSE", labelKey: "ledger.chipExpense" },
+  { id: "TRANSFER", labelKey: "ledger.chipTransfer" },
+  { id: "ADVANCE_KHARCHA", labelKey: "ledger.chipKharcha" },
+  { id: "SETTLEMENT", labelKey: "ledger.chipSettlement" },
+  { id: "PENDING", labelKey: "ledger.chipPending" },
 ];
 
 export function LedgerView() {
   const { activeWorkspace, openQuickAdd, dataRevision, bumpDataRevision } =
     useWorkspace();
-  const { t } = useLanguage();
+  const { locale, t } = useLanguage();
 
   const [activeChip, setActiveChip] = React.useState<FilterChipId>("ALL");
   const [datePreset, setDatePreset] = React.useState<DatePresetId>("ALL");
@@ -310,6 +311,11 @@ export function LedgerView() {
     }
   };
 
+  const profile = getWorkspaceUiProfile(activeWorkspace);
+  const visibleFilterChips = FILTER_CHIPS.filter(
+    (chip) => !(profile.hideGiveKharcha && chip.id === "ADVANCE_KHARCHA")
+  );
+
   return (
     <div className="space-y-5">
       <section className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -318,7 +324,7 @@ export function LedgerView() {
             {t("ledger.title")}
           </h1>
           <p className="tabular-nums mt-1 text-sm text-muted-foreground">
-            {activeWorkspace.name} — {totalCount} entries recorded
+            {activeWorkspace.name} — {totalCount} {t("ledger.entriesRecorded")}
           </p>
         </div>
 
@@ -348,11 +354,11 @@ export function LedgerView() {
         <div className="flex flex-wrap items-center gap-2">
           {(
             [
-              { id: "ALL", label: "All Time" },
-              { id: "TODAY", label: "Today" },
-              { id: "7D", label: "7 Days" },
-              { id: "MONTH", label: "This Month" },
-              { id: "CUSTOM", label: "Custom" },
+              { id: "ALL", labelKey: "ledger.presetAll" as const },
+              { id: "TODAY", labelKey: "ledger.presetToday" as const },
+              { id: "7D", labelKey: "ledger.preset7d" as const },
+              { id: "MONTH", labelKey: "ledger.presetMonth" as const },
+              { id: "CUSTOM", labelKey: "ledger.presetCustom" as const },
             ] as const
           ).map((preset) => (
             <button
@@ -373,7 +379,7 @@ export function LedgerView() {
                   : "border-border/30 bg-card text-foreground hover:bg-secondary"
               }`}
             >
-              {preset.label}
+              {t(preset.labelKey)}
             </button>
           ))}
 
@@ -407,20 +413,34 @@ export function LedgerView() {
 
         {report ? (
           <div className="bento-card space-y-4 p-4">
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div
+              className={`grid grid-cols-2 gap-3 ${
+                profile.modules.units || !profile.hideGiveKharcha
+                  ? "lg:grid-cols-4"
+                  : "lg:grid-cols-3"
+              }`}
+            >
               <div className="min-w-0 rounded-xl border border-border/30 bg-mint/25 p-3">
                 <p className="text-[11px] font-bold text-mint-strong">
-                  Total Income
+                  {t("ledger.totalIncome")}
                 </p>
-                <p className="tabular-nums mt-0.5 break-words font-display text-lg font-extrabold text-foreground">
+                <p
+                  dir="ltr"
+                  className="tabular-nums mt-0.5 break-words font-display text-lg font-extrabold text-foreground"
+                >
                   {formatPKR(report.totalIncome)}
                 </p>
               </div>
               <div className="min-w-0 rounded-xl border border-border/30 bg-coral/15 p-3">
                 <p className="text-[11px] font-bold text-coral-strong dark:text-coral">
-                  Expenses & Kharcha
+                  {profile.hideGiveKharcha
+                    ? t("ledger.totalExpenses")
+                    : t("ledger.expensesKharcha")}
                 </p>
-                <p className="tabular-nums mt-0.5 break-words font-display text-lg font-extrabold text-foreground">
+                <p
+                  dir="ltr"
+                  className="tabular-nums mt-0.5 break-words font-display text-lg font-extrabold text-foreground"
+                >
                   {formatPKR(
                     Number(report.totalExpense) + Number(report.totalKharcha)
                   )}
@@ -428,9 +448,10 @@ export function LedgerView() {
               </div>
               <div className="min-w-0 rounded-xl border-[1.5px] border-border bg-secondary/60 p-3">
                 <p className="text-[11px] font-bold text-muted-foreground">
-                  Net Cashflow
+                  {t("ledger.netCashflow")}
                 </p>
                 <p
+                  dir="ltr"
                   className={`tabular-nums mt-0.5 break-words font-display text-lg font-extrabold ${
                     Number(report.netCashflow) >= 0
                       ? "text-mint-strong"
@@ -441,32 +462,40 @@ export function LedgerView() {
                   {formatPKR(Math.abs(Number(report.netCashflow)))}
                 </p>
               </div>
-              {report.canViewProfit && report.unitsNetProfit !== null ? (
+              {profile.modules.units &&
+              report.canViewProfit &&
+              report.unitsNetProfit !== null ? (
                 <div className="min-w-0 rounded-xl border-[1.5px] border-border bg-mint p-3 text-[#141413]">
                   <p className="text-[11px] font-extrabold">
-                    Sold Units Profit ({report.unitsSoldCount})
+                    {t("ledger.soldUnitsProfit")} ({report.unitsSoldCount})
                   </p>
-                  <p className="tabular-nums mt-0.5 break-words font-display text-lg font-extrabold">
+                  <p
+                    dir="ltr"
+                    className="tabular-nums mt-0.5 break-words font-display text-lg font-extrabold"
+                  >
                     {formatPKR(report.unitsNetProfit)}
                   </p>
                 </div>
-              ) : (
+              ) : !profile.hideGiveKharcha ? (
                 <div className="min-w-0 rounded-xl border border-border/30 bg-secondary/40 p-3">
                   <p className="text-[11px] font-bold text-muted-foreground">
-                    Worker Kharcha
+                    {t("ledger.workerKharcha")}
                   </p>
-                  <p className="tabular-nums mt-0.5 break-words font-display text-lg font-extrabold text-foreground">
+                  <p
+                    dir="ltr"
+                    className="tabular-nums mt-0.5 break-words font-display text-lg font-extrabold text-foreground"
+                  >
                     {formatPKR(report.totalKharcha)}
                   </p>
                 </div>
-              )}
+              ) : null}
             </div>
 
             {report.categoryBreakdown.length > 0 ? (
               <div className="space-y-2 border-t border-border/15 pt-3">
                 <p className="flex items-center gap-1.5 text-xs font-extrabold text-foreground">
                   <BarChart3 className="size-3.5 text-cobalt" />
-                  <span>Top Categories in Range</span>
+                  <span>{t("ledger.topCategories")}</span>
                 </p>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {report.categoryBreakdown.slice(0, 6).map((cat) => (
@@ -478,10 +507,13 @@ export function LedgerView() {
                         <span className="truncate font-semibold text-foreground">
                           {cat.categoryName}{" "}
                           <span className="text-[10px] text-muted-foreground">
-                            ({cat.txCount})
+                            ({cat.kind === "INCOME" ? t("ledger.chipIncome") : t("ledger.chipExpense")} · {cat.txCount})
                           </span>
                         </span>
-                        <span className="tabular-nums shrink-0 font-display font-bold text-foreground">
+                        <span
+                          dir="ltr"
+                          className="tabular-nums shrink-0 font-display font-bold text-foreground"
+                        >
                           {formatPKR(cat.totalAmount)} ({cat.sharePct}%)
                         </span>
                       </div>
@@ -504,6 +536,43 @@ export function LedgerView() {
                 </div>
               </div>
             ) : null}
+
+            {report.memberSpending && report.memberSpending.length > 0 ? (
+              <div className="space-y-2 border-t border-border/15 pt-3">
+                <p className="flex items-center gap-1.5 text-xs font-extrabold text-foreground">
+                  <BarChart3 className="size-3.5 text-coral" />
+                  <span>{t("budget.memberSpendTitle")}</span>
+                </p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {report.memberSpending.map((m) => (
+                    <div key={m.userId} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="truncate font-semibold text-foreground">
+                          {m.userName}{" "}
+                          <span className="text-[10px] text-muted-foreground">
+                            ({m.txCount})
+                          </span>
+                        </span>
+                        <span
+                          dir="ltr"
+                          className="tabular-nums shrink-0 font-display font-bold text-foreground"
+                        >
+                          {formatPKR(m.totalSpent)} ({m.sharePct}%)
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full border border-border/30 bg-secondary">
+                        <div
+                          className="h-full bg-cobalt"
+                          style={{
+                            width: `${Math.min(100, Math.max(4, m.sharePct))}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </section>
@@ -511,7 +580,7 @@ export function LedgerView() {
       {/* Filter Bar */}
       <section className="bento-card space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-2">
-          {FILTER_CHIPS.map((chip) => {
+          {visibleFilterChips.map((chip) => {
             const selected = activeChip === chip.id;
             return (
               <button
@@ -527,7 +596,7 @@ export function LedgerView() {
                     : "border-border/30 bg-secondary text-foreground hover:bg-secondary/80"
                 }`}
               >
-                {chip.label}
+                {t(chip.labelKey)}
               </button>
             );
           })}
@@ -538,7 +607,7 @@ export function LedgerView() {
             <Search className="pointer-events-none absolute top-1/2 start-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
             <input
               type="search"
-              placeholder="Search title, party, category, or note..."
+              placeholder={t("ledger.searchPlaceholder")}
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
@@ -557,7 +626,7 @@ export function LedgerView() {
             }}
             className="min-h-11 rounded-xl border-[1.5px] border-border bg-background px-3 text-sm text-foreground sm:col-span-3"
           >
-            <option value="">All Wallets</option>
+            <option value="">{t("ledger.allWallets")}</option>
             {wallets.map((w) => (
               <option key={w.id} value={w.id}>
                 {w.name}
@@ -574,7 +643,7 @@ export function LedgerView() {
             }}
             className="min-h-11 rounded-xl border-[1.5px] border-border bg-background px-3 text-sm text-foreground sm:col-span-3"
           >
-            <option value="">All Parties</option>
+            <option value="">{t("ledger.allParties")}</option>
             {parties.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -604,10 +673,10 @@ export function LedgerView() {
         ) : transactions.length === 0 ? (
           <div className="p-8 text-center">
             <p className="font-display text-base font-bold text-foreground">
-              No matching transactions found
+              {t("ledger.noMatches")}
             </p>
             <p className="mt-1 text-sm text-muted-foreground">
-              Try clearing a filter or tap New Entry to record a transaction.
+              {t("ledger.noMatchesSub")}
             </p>
           </div>
         ) : (
@@ -639,41 +708,47 @@ export function LedgerView() {
                           {tx.title}
                         </p>
                         <span className="rounded-full border border-border/40 bg-secondary px-2.5 py-0.5 text-[11px] font-bold text-foreground">
-                          {TX_KIND_LABELS[tx.kind]}
+                          {getTxKindLabel(locale, tx.kind)}
                         </span>
                         {tx.linkedWorkspaceTransferId ? (
                           <span className="inline-flex items-center gap-1 rounded-full border border-border bg-mint/40 px-2.5 py-0.5 text-[11px] font-bold text-[#141413]">
                             <ArrowLeftRight className="size-3" />
-                            <span>Cross-Workspace</span>
+                            <span>{t("ledger.crossWorkspace")}</span>
                           </span>
                         ) : null}
                         {isSplit ? (
                           <span className="inline-flex items-center gap-1 rounded-full border border-border bg-cobalt/15 px-2.5 py-0.5 text-[11px] font-bold text-cobalt">
                             <Split className="size-3" />
-                            <span>Split ({tx.lines.length} lines)</span>
+                            <span>
+                              {t("ledger.splitLines")} ({tx.lines.length})
+                            </span>
                           </span>
                         ) : null}
                         {tx.status === "PENDING" ? (
                           <span className="rounded-full border border-border bg-amber-pop px-2.5 py-0.5 text-[11px] font-bold text-[#141413]">
-                            Pending Approval
+                            {t("ledger.pendingApproval")}
                           </span>
                         ) : null}
                         {tx.status === "VOIDED" ? (
                           <span className="rounded-full border border-border/50 bg-coral/15 px-2.5 py-0.5 text-[11px] font-bold text-coral-strong">
-                            Voided
+                            {t("ledger.voided")}
                           </span>
                         ) : null}
                       </div>
 
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {formatShortDate(tx.occurredAt)} by {tx.createdByName}
-                        {tx.partyName ? ` — Party: ${tx.partyName}` : ""}
+                        {formatShortDate(tx.occurredAt)} {t("ledger.byPrefix")}{" "}
+                        {tx.createdByName}
+                        {tx.partyName
+                          ? ` — ${t("ledger.partyPrefix")} ${tx.partyName}`
+                          : ""}
                         {tx.categoryName ? ` — ${tx.categoryName}` : ""}
                       </p>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                       <span
+                        dir="ltr"
                         className={`tabular-nums me-1 font-display text-lg font-extrabold ${amountColor}`}
                       >
                         {formatPKR(tx.totalAmount)}
@@ -688,7 +763,9 @@ export function LedgerView() {
                         >
                           <Check className="size-3.5" />
                           <span>
-                            {approvingId === tx.id ? "Approving..." : "Approve"}
+                            {approvingId === tx.id
+                              ? t("ledger.approving")
+                              : t("ledger.approveBtn")}
                           </span>
                         </button>
                       ) : null}
@@ -703,7 +780,7 @@ export function LedgerView() {
                           className="bento-press inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-xl border-[1.5px] border-border bg-card px-3 text-xs font-bold text-coral-strong hover:bg-coral/15"
                         >
                           <RotateCcw className="size-3.5" />
-                          <span>Void</span>
+                          <span>{t("ledger.voidBtn")}</span>
                         </button>
                       ) : null}
 
@@ -713,7 +790,7 @@ export function LedgerView() {
                         aria-expanded={isExpanded}
                         className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-xl border border-border/30 bg-secondary px-2.5 text-xs font-bold text-foreground hover:bg-secondary/80"
                       >
-                        <span>Lines</span>
+                        <span>{t("ledger.linesBtn")}</span>
                         {isExpanded ? (
                           <ChevronUp className="size-4" />
                         ) : (
@@ -727,7 +804,7 @@ export function LedgerView() {
                     <div className="mt-3 rounded-xl border-[1.5px] border-border/25 bg-secondary/45 p-3">
                       {tx.notes ? (
                         <p className="mb-2 text-xs text-muted-foreground">
-                          Note: {tx.notes}
+                          {t("ledger.notePrefix")} {tx.notes}
                         </p>
                       ) : null}
                       <div className="space-y-1.5">
@@ -741,8 +818,8 @@ export function LedgerView() {
                               <div className="min-w-0">
                                 <span className="font-bold text-foreground">
                                   {line.walletName
-                                    ? `Wallet: ${line.walletName}`
-                                    : `Party: ${line.partyName ?? "Account"}`}
+                                    ? `${t("ledger.walletPrefix")} ${line.walletName}`
+                                    : `${t("ledger.partyPrefix")} ${line.partyName ?? ""}`}
                                 </span>
                                 {line.lineNote ? (
                                   <span className="ms-2 text-muted-foreground">

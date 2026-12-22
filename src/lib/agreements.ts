@@ -192,7 +192,7 @@ export async function listAgreementSummaries(
     },
     include: {
       party: {
-        select: { id: true, name: true, type: true, linkedUserId: true },
+        select: { id: true, name: true, phone: true, type: true, linkedUserId: true },
       },
     },
     orderBy: [{ isActive: "desc" }, { createdAt: "asc" }],
@@ -247,6 +247,7 @@ export async function listAgreementSummaries(
       workspaceId: a.workspaceId,
       partyId: a.partyId,
       partyName: a.party.name,
+      partyPhone: a.party.phone,
       partyType: a.party.type,
       linkedUserId: a.party.linkedUserId,
       title: a.title,
@@ -776,10 +777,8 @@ export async function executeSettlement(
     }
   }
 
-  const lockKey = `settle:${workspaceId}:${agreementId}`;
-
   return db.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+    await tx.$queryRaw`SELECT id FROM \`Agreement\` WHERE id = ${agreementId} FOR UPDATE`;
 
     const agreement = await tx.agreement.findFirst({
       where: { id: agreementId, workspaceId, deletedAt: null },

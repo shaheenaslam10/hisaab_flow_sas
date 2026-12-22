@@ -4,15 +4,17 @@ Step-by-step guide to run HisaabFlow locally, deploy the multi-tenant Next.js Sa
 
 ---
 
-## 1. Local PostgreSQL Setup, Migration & Seed
+## 1. Local MySQL Setup, Migration & Seed
 
-1. Update `.env` with your PostgreSQL connection string:
+On the converted Windows workstation, run `powershell -ExecutionPolicy Bypass -File scripts/start-local-mysql.ps1` after reboot, then `npm run dev`. The existing database already contains the migrated records. Skip the fresh setup below.
+
+1. Update `.env` with your MySQL connection string:
    ```env
-   DATABASE_URL="postgresql://postgres:YOUR_PASSWORD@localhost:5432/hisaabflow?schema=public"
+   DATABASE_URL="mysql://mysql:YOUR_PASSWORD@localhost:3306/hisaabflow"
    ```
 2. Run initial migration and generate Prisma 7 client:
    ```powershell
-   npx prisma migrate dev --name init_hisaabflow
+   npx prisma migrate deploy
    npx prisma generate
    ```
 3. Seed the demo `Al-Madina Furniture & Family` tenant (all 4 workspaces, wallets, units, agreements, schedules, assets & 5 industry templates):
@@ -23,17 +25,17 @@ Step-by-step guide to run HisaabFlow locally, deploy the multi-tenant Next.js Sa
    ```powershell
    npm run dev
    ```
-   Demo login password for all seeded accounts is `password123` (e.g., `owner@hisaabflow.local` for Super Admin, `father@hisaabflow.local` for Primary Owner, `rafiq@hisaabflow.local` for Contributor).
+   Demo login password for all seeded accounts is `password123` (e.g., `owner@hisaabflow.local` for a demo client, `father@hisaabflow.local` for Primary Owner, `rafiq@hisaabflow.local` for Contributor).
 
 ---
 
 ## 2. Production SaaS Deployment (Node Server — Vercel, Railway, Render, or VPS)
 
-> **Important:** Do **NOT** enable `output: "export"` in `next.config.ts`. HisaabFlow's `/api/v1/*` routes and PostgreSQL ledger require a Node.js server runtime.
+> **Important:** Do **NOT** enable `output: "export"` in `next.config.ts`. HisaabFlow's `/api/v1/*` routes and MySQL ledger require a Node.js server runtime.
 
-1. Provision a managed PostgreSQL database (Neon, Supabase, Railway, or RDS) and set `DATABASE_URL`.
+1. Provision a managed MySQL database and set `DATABASE_URL`.
 2. Configure production environment variables:
-   - `DATABASE_URL` — PostgreSQL connection string (SSL enabled for cloud DBs).
+   - `DATABASE_URL` — MySQL connection string (SSL enabled for cloud DBs).
    - `NODE_ENV=production` — enables `Secure` cookies on `hf_session`.
    - `GEMINI_API_KEY` *(optional)* — enables live Gemini 2.5 Flash voice/photo receipt extraction in `+ Quick Add`. Without this key (or when a tenant exceeds its monthly AI quota), HisaabFlow automatically falls back to the zero-cost local Roman-Urdu/English parser.
 3. **Photo Storage (`src/lib/storage.ts`):**
@@ -63,31 +65,31 @@ Step-by-step guide to run HisaabFlow locally, deploy the multi-tenant Next.js Sa
 
 ## 2B. Deploying on Hostinger (Managed Node.js OR Hostinger VPS)
 
-### Option A — Hostinger VPS (Recommended: Docker Compose + Persistent `./data`)
+### Option A — Hostinger VPS (Optional: Docker Compose + Persistent `./data`)
 1. SSH into your Hostinger KVM VPS (Ubuntu 24.04) with Docker & Docker Compose installed.
-2. Clone the repository and copy `.env.production.example` to `.env.production` (fill strong `POSTGRES_PASSWORD`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `CRON_SECRET`):
+2. Clone the repository and copy `.env.production.example` to `.env.production` (fill strong `MYSQL_PASSWORD`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `CRON_SECRET`):
    ```bash
    git clone <YOUR_REPO_URL> hisaabflow && cd hisaabflow
    cp .env.production.example .env.production
    nano .env.production
    ```
-3. Boot PostgreSQL + standalone Next.js app (mounts `./data` persistently for `/api/v1/media` uploads & Android APKs):
+3. Boot MySQL + standalone Next.js app (mounts `./data` persistently for `/api/v1/media` uploads & Android APKs):
    ```bash
-   docker compose -f docker-compose.prod.yml up -d --build
-   docker compose -f docker-compose.prod.yml exec app npx prisma migrate deploy
-   docker compose -f docker-compose.prod.yml exec app npm run db:seed:prod
+   docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+   docker compose --env-file .env.production -f docker-compose.prod.yml exec app npx prisma migrate deploy
+   docker compose --env-file .env.production -f docker-compose.prod.yml exec app npm run db:seed:prod
    ```
 4. Point Nginx / Caddy reverse proxy on your domain (`https://app.yourdomain.com`) to `http://127.0.0.1:3000` with HTTPS (Let's Encrypt) and `client_max_body_size 160M;` (so Super Admins can upload up to 150MB Android APKs in `/admin`).
 5. Future updates: `DEPLOY_MODE=docker bash scripts/deploy.sh` (or `DEPLOY_MODE=pm2 bash scripts/deploy.sh` if using Node 22 + PM2 directly).
 
 ### Option B — Hostinger Managed Node.js Hosting (hPanel)
-1. Provision a PostgreSQL database (Neon/Supabase/Hostinger DB) and set `DATABASE_URL`, `NODE_ENV=production`, `LOCAL_DATA_DIR=/home/<user>/hisaabflow-data` (outside the release folder so uploads & APKs survive redeploys), `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `ADMIN_NAME` in hPanel Environment Variables.
-2. Set Build Command: `npx prisma generate && npm run build`
-3. Set Start Command: `npm run start:prod` (automatically runs `npx prisma migrate deploy && next start`).
-4. Run `npm run db:seed:prod` once via SSH/Terminal to create the 5 global Industry Templates + your Super Admin account (never seeds demo `password123` accounts).
+1. Create an empty MySQL database and user in hPanel for hisab.creamcloud.org. Use the exact prefixed names and host shown there.
+2. Use Hostinger managed Next.js, Node 22 and npm with dev dependencies. Configure `DATABASE_URL=mysql://USER:PASSWORD@127.0.0.1:3306/DATABASE` with encoded credentials, `LOCAL_DATA_DIR=/home/u795583535/hisaabflow-data`, `STORAGE_DRIVER=local` and a random `CRON_SECRET` in hPanel.
+3. From a private server directory with the source, dependencies and DATABASE_URL, run `npx prisma generate` and `npx prisma migrate deploy` before deploying schema changes. Only on a fresh database supply ADMIN_EMAIL, ADMIN_NAME and ADMIN_PASSWORD to `npm run db:seed:prod`. The seed provisions a platform administrator without creating a client account. Repeating the seed preserves the platform password. Use at least 14 characters. Sign in at /admin/login and use /register for a separate client identity. Never use the demo seed here.
+4. Deploy the source archive with build script `build:hostinger` (Webpack). Check HTTPS login and templates after each release. The archive excludes local credentials, uploads and database contents.
 
 ### Hosting & Distributing Your Signed Android APK
-- After building `app-release.apk` in Android Studio, sign in to `/admin` as Super Admin -> **Android APK Release** card -> enter version (e.g. `1.0.0`) & release notes -> upload the `.apk`.
+- After building `app-release.apk` in Android Studio, sign in to `/admin/login` as Super Admin -> **Android APK Release** card -> enter version (e.g. `1.0.0`) & release notes -> upload the `.apk`.
 - Share `https://app.yourdomain.com/download` with shop staff, family members, and workers for 1-tap APK download & install!
 
 ---
@@ -127,3 +129,11 @@ npx tsx scripts/smoke-check.ts
 npm run lint
 npm run build
 ```
+
+## Publishing direct Android updates
+
+1. Preserve com.hisaabflow.app, the production HTTPS origin and the release signing key. Increase both versionCode and versionName in android/app/build.gradle. Use three numeric components for versionName. Version 1.0.2 has code 3.
+2. Sync Capacitor with the production URL, build the release APK, sign it with the existing key, then check the certificate against the last release with apksigner verify --print-certs. Never publish the unsigned build or any key files.
+3. In the browser platform console at /admin, upload the signed APK with its exact versionName and notes. The console publishes hisaabflow-latest.apk and latest.json together under LOCAL_DATA_DIR/releases. Replacing only the APK bypasses the metadata update.
+4. Check /api/v1/downloads/android-apk/meta and compare the public /api/v1/downloads/android-apk file hash against the signed artifact. Test on an older device before announcing the release. The updater rejects a mismatched package, signing identity, version name, size or non-increasing version code.
+5. Check the mobile acceptance guide. The native updater is for direct distribution. Review and remove the direct installation permission and flow from any future Play Store build before submission.

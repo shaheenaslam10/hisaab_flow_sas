@@ -63,10 +63,10 @@ export async function GET(
     if (q) {
       andConditions.push({
         OR: [
-          { title: { contains: q, mode: "insensitive" } },
-          { notes: { contains: q, mode: "insensitive" } },
-          { party: { name: { contains: q, mode: "insensitive" } } },
-          { category: { name: { contains: q, mode: "insensitive" } } },
+          { title: { contains: q } },
+          { notes: { contains: q } },
+          { party: { name: { contains: q } } },
+          { category: { name: { contains: q } } },
         ],
       });
     }

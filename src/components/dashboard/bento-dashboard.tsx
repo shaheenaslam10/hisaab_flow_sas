@@ -30,9 +30,14 @@ import {
   getTxKindLabel,
   getWalletTypeLabel,
 } from "@/lib/i18n";
+import { getWorkspaceUiProfile } from "@/lib/workspace-modules";
 import { AddWalletDialog } from "@/components/dashboard/add-wallet-dialog";
 import { ContributorPortal } from "@/components/dashboard/contributor-portal";
 import { MorningDigestDialog } from "@/components/dashboard/morning-digest-dialog";
+import { MonthlyBudgetsSection } from "@/components/plan/monthly-budgets-section";
+import { InvoiceBuilderSheet } from "@/components/units/invoice-builder-sheet";
+import { InvoicePreviewDialog } from "@/components/units/invoice-preview-dialog";
+import type { SalesInvoiceDTO } from "@/lib/invoices";
 import { PartyKhattaSheet } from "@/components/people/party-khatta-sheet";
 import {
   formatPKR,
@@ -59,6 +64,9 @@ export function BentoDashboard() {
   const [walletDialogOpen, setWalletDialogOpen] = React.useState(false);
   const [khattaPartyId, setKhattaPartyId] = React.useState<string | null>(null);
   const [digestOpen, setDigestOpen] = React.useState(false);
+  const [invoiceBuilderOpen, setInvoiceBuilderOpen] = React.useState(false);
+  const [previewInvoice, setPreviewInvoice] =
+    React.useState<SalesInvoiceDTO | null>(null);
 
   const workspaceId = activeWorkspace?.id ?? null;
   const fetchKey = workspaceId ? `${workspaceId}:${dataRevision}` : null;
@@ -282,32 +290,50 @@ export function BentoDashboard() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => openQuickAdd("log-expense")}
-            className="bento-pill bento-press inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl bg-card px-3.5 text-xs font-bold text-foreground hover:bg-secondary"
-          >
-            <ReceiptText className="size-4 text-coral" />
-            <span>{t("action.logExpense")}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => openQuickAdd("record-sale")}
-            className="bento-pill bento-press inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl bg-card px-3.5 text-xs font-bold text-foreground hover:bg-secondary"
-          >
-            <TrendingUp className="size-4 text-mint-strong" />
-            <span>{t("action.recordSale")}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => openQuickAdd("give-kharcha")}
-            className="bento-pill bento-press inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl bg-card px-3.5 text-xs font-bold text-foreground hover:bg-secondary"
-          >
-            <HandCoins className="size-4 text-amber-pop" />
-            <span>{t("action.giveKharcha")}</span>
-          </button>
-        </div>
+        {!summary?.permissions.isCustodianScoped ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => openQuickAdd("log-expense")}
+              className="bento-pill bento-press inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl bg-card px-3.5 text-xs font-bold text-foreground hover:bg-secondary"
+            >
+              <ReceiptText className="size-4 text-coral" />
+              <span>{t("action.logExpense")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openQuickAdd("record-sale")}
+              className="bento-pill bento-press inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl bg-card px-3.5 text-xs font-bold text-foreground hover:bg-secondary"
+            >
+              <TrendingUp className="size-4 text-mint-strong" />
+              <span>
+                {getWorkspaceUiProfile(activeWorkspace).hideGiveKharcha
+                  ? t("action.addIncome")
+                  : t("action.recordSale")}
+              </span>
+            </button>
+            {!getWorkspaceUiProfile(activeWorkspace).hideGiveKharcha ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setInvoiceBuilderOpen(true)}
+                  className="bento-pill bento-press inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl bg-mint px-3.5 text-xs font-extrabold text-[#141413] hover:bg-mint/90"
+                >
+                  <ReceiptText className="size-4" />
+                  <span>{t("inv.newBillBtn")}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openQuickAdd("give-kharcha")}
+                  className="bento-pill bento-press inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl bg-card px-3.5 text-xs font-bold text-foreground hover:bg-secondary"
+                >
+                  <HandCoins className="size-4 text-amber-pop" />
+                  <span>{t("action.giveKharcha")}</span>
+                </button>
+              </>
+            ) : null}
+          </div>
+        ) : null}
       </section>
 
       {errorMsg ? (
@@ -404,23 +430,36 @@ export function BentoDashboard() {
                       <span>{t("dash.addWallet")}</span>
                     </button>
                   ) : null}
-                  <button
-                    type="button"
-                    onClick={() => openQuickAdd("transfer-cash")}
-                    className="bento-pill bento-press inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl bg-[#141413] px-3.5 text-xs font-bold text-[#FAF8F4] hover:bg-[#141413]/90"
-                  >
-                    <ArrowLeftRight className="size-4" />
-                    <span>{t("dash.transferShort")}</span>
-                  </button>
+                  {summary.wallets.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => openQuickAdd("transfer-cash")}
+                      className="bento-pill bento-press inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl bg-[#141413] px-3.5 text-xs font-bold text-[#FAF8F4] hover:bg-[#141413]/90"
+                    >
+                      <ArrowLeftRight className="size-4" />
+                      <span>{t("dash.transferShort")}</span>
+                    </button>
+                  ) : null}
                 </div>
               </div>
             </div>
 
             <div className="p-4 sm:p-5">
               {summary.wallets.length === 0 ? (
-                <p className="py-4 text-center text-sm text-muted-foreground">
-                  {t("dash.noWalletsRole")}
-                </p>
+                summary.permissions.isCustodianScoped ? (
+                  <div className="rounded-xl border-[1.5px] border-dashed border-border bg-amber-soft/35 p-4 text-start">
+                    <p className="font-display text-sm font-extrabold text-foreground">
+                      {t("dash.custodianNoWalletTitle")}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {t("dash.custodianNoWalletDesc")}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="py-4 text-center text-sm text-muted-foreground">
+                    {t("dash.noWalletsRole")}
+                  </p>
+                )
               ) : (
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {summary.wallets.map((wallet) => {
@@ -605,7 +644,9 @@ export function BentoDashboard() {
                 {summary.whoOwesWhom.receivables.length === 0 &&
                 summary.whoOwesWhom.payables.length === 0 ? (
                   <p className="py-2 text-center text-xs text-muted-foreground">
-                    {t("dash.allPartiesSettled")}
+                    {getWorkspaceUiProfile(activeWorkspace).hideGiveKharcha
+                      ? t("dash.whoOwesEmptyHome")
+                      : t("dash.allPartiesSettled")}
                   </p>
                 ) : null}
               </div>
@@ -631,7 +672,9 @@ export function BentoDashboard() {
                       {t("dash.smartNudges")}
                     </h2>
                     <p className="text-xs text-muted-foreground">
-                      {t("dash.nudgesSubtitle")}
+                      {getWorkspaceUiProfile(activeWorkspace).hideGiveKharcha
+                        ? t("dash.nudgesSubHome")
+                        : t("dash.nudgesSubtitle")}
                     </p>
                   </div>
                 </div>
@@ -760,7 +803,9 @@ export function BentoDashboard() {
                   })
                 ) : (
                   <p className="rounded-xl border border-border/20 bg-secondary/40 p-3 text-xs font-medium text-muted-foreground">
-                    {t("dash.allUpToDate")}
+                    {getWorkspaceUiProfile(activeWorkspace).hideGiveKharcha
+                      ? t("dash.nudgesEmptyHome")
+                      : t("dash.allUpToDate")}
                   </p>
                 )}
               </div>
@@ -783,7 +828,9 @@ export function BentoDashboard() {
                     {t("dash.pendingApprovals")}
                   </h2>
                   <p className="text-xs text-muted-foreground">
-                    {t("dash.approvalsSubtitle")}
+                    {getWorkspaceUiProfile(activeWorkspace).hideGiveKharcha
+                      ? t("dash.approvalsSubHome")
+                      : t("dash.approvalsSubtitle")}
                   </p>
                 </div>
               </div>
@@ -1031,6 +1078,22 @@ export function BentoDashboard() {
           </section>
         </div>
       ) : null}
+
+      {summary && !summary.permissions.isCustodianScoped ? (
+        <MonthlyBudgetsSection compact />
+      ) : null}
+
+      <InvoiceBuilderSheet
+        open={invoiceBuilderOpen}
+        onOpenChange={setInvoiceBuilderOpen}
+        onCreated={(inv) => setPreviewInvoice(inv)}
+      />
+
+      <InvoicePreviewDialog
+        invoice={previewInvoice}
+        workspaceName={activeWorkspace.name}
+        onClose={() => setPreviewInvoice(null)}
+      />
 
       <AddWalletDialog
         open={walletDialogOpen}

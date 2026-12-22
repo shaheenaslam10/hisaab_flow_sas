@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
 import {
   Ban,
   Building2,
@@ -35,7 +34,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useWorkspace } from "@/components/shell/workspace-context";
 import type {
   AdminOverviewData,
   AdminTenantSummary,
@@ -43,6 +41,7 @@ import type {
 } from "@/lib/super-admin";
 import type { AndroidReleaseMetadata } from "@/lib/releases";
 import type { TemplateCategorySeed } from "@/lib/template-seeds";
+import type { WorkspaceModules } from "@/lib/workspace-modules";
 
 type AdminTab = "tenants" | "templates";
 
@@ -74,6 +73,7 @@ interface TemplateEditorState {
   description: string;
   icon: string;
   defaultWorkspaceType: WorkspaceType;
+  defaultModules: WorkspaceModules;
   isActive: boolean;
   categories: TemplateCategorySeed[];
 }
@@ -86,6 +86,12 @@ function createEmptyEditor(): TemplateEditorState {
     description: "",
     icon: "layers",
     defaultWorkspaceType: "BUSINESS",
+    defaultModules: {
+      units: true,
+      agreements: false,
+      schedules: true,
+      assets: false,
+    },
     isActive: true,
     categories: [
       { name: "Sales Income", kind: "INCOME", icon: "trending-up", color: "#B4F461" },
@@ -95,8 +101,6 @@ function createEmptyEditor(): TemplateEditorState {
 }
 
 export function AdminConsole() {
-  const router = useRouter();
-  const { currentUser, authStatus } = useWorkspace();
 
   const [tab, setTab] = React.useState<AdminTab>("tenants");
   const [search, setSearch] = React.useState("");
@@ -107,7 +111,7 @@ export function AdminConsole() {
   const [apkMeta, setApkMeta] = React.useState<AndroidReleaseMetadata | null>(
     null
   );
-  const [apkVersion, setApkVersion] = React.useState("1.0.0");
+  const [apkVersion, setApkVersion] = React.useState("");
   const [apkNotes, setApkNotes] = React.useState("");
   const [apkFile, setApkFile] = React.useState<File | null>(null);
   const apkFileInputRef = React.useRef<HTMLInputElement>(null);
@@ -131,14 +135,7 @@ export function AdminConsole() {
   );
   const [savingTemplate, setSavingTemplate] = React.useState(false);
 
-  React.useEffect(() => {
-    if (authStatus === "authenticated" && currentUser && !currentUser.isSuperAdmin) {
-      router.replace("/");
-    }
-  }, [authStatus, currentUser, router]);
-
-  const isAllowed = Boolean(currentUser?.isSuperAdmin);
-  const fetchKey = isAllowed ? `admin-${refreshTick}` : "";
+  const fetchKey = "admin-" + refreshTick;
   const loading = Boolean(fetchKey) && loadedKey !== fetchKey;
 
   React.useEffect(() => {
@@ -190,16 +187,6 @@ export function AdminConsole() {
       cancelled = true;
     };
   }, [fetchKey]);
-
-  if (!isAllowed) {
-    return (
-      <div className="bento-card p-6 text-center">
-        <p className="font-display text-lg font-extrabold text-foreground">
-          Checking Super Admin access...
-        </p>
-      </div>
-    );
-  }
 
   const filteredTenants = (overview?.tenants ?? []).filter((t) => {
     const q = search.trim().toLowerCase();
@@ -265,6 +252,12 @@ export function AdminConsole() {
       description: tpl.description,
       icon: tpl.icon,
       defaultWorkspaceType: tpl.defaultWorkspaceType,
+      defaultModules: {
+        units: tpl.defaultModules?.units ?? true,
+        agreements: tpl.defaultModules?.agreements ?? false,
+        schedules: tpl.defaultModules?.schedules ?? true,
+        assets: tpl.defaultModules?.assets ?? false,
+      },
       isActive: tpl.isActive,
       categories:
         tpl.defaultCategories.length > 0
@@ -307,6 +300,7 @@ export function AdminConsole() {
             icon: tplEditor.icon.trim() || "layers",
             defaultWorkspaceType: tplEditor.defaultWorkspaceType,
             defaultCategories: cleanedCategories,
+            defaultModules: tplEditor.defaultModules,
             isActive: tplEditor.isActive,
           }
         : {
@@ -316,6 +310,7 @@ export function AdminConsole() {
             icon: tplEditor.icon.trim() || "layers",
             defaultWorkspaceType: tplEditor.defaultWorkspaceType,
             defaultCategories: cleanedCategories,
+            defaultModules: tplEditor.defaultModules,
             isActive: tplEditor.isActive,
           };
 
@@ -360,7 +355,7 @@ export function AdminConsole() {
     try {
       const fd = new FormData();
       fd.append("file", apkFile);
-      fd.append("version", apkVersion.trim() || "1.0.0");
+      fd.append("version", apkVersion.trim());
       if (apkNotes.trim()) fd.append("releaseNotes", apkNotes.trim());
 
       const res = await fetch("/api/v1/admin/releases/android", {
@@ -400,7 +395,7 @@ export function AdminConsole() {
             <span>Platform Super Admin</span>
           </div>
           <h1 className="mt-2 font-display text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
-            SaaS Control Center
+            Platform overview
           </h1>
           <p className="mt-0.5 text-sm text-muted-foreground">
             Manage tenant plans, AI quotas, and global industry templates.
@@ -591,7 +586,7 @@ export function AdminConsole() {
             <input
               id="apk-version"
               type="text"
-              placeholder="1.0.0"
+              placeholder="Match the APK version, e.g. 1.0.3"
               value={apkVersion}
               onChange={(e) => setApkVersion(e.target.value)}
               required
@@ -636,7 +631,7 @@ export function AdminConsole() {
           <div className="flex items-end sm:col-span-2">
             <button
               type="submit"
-              disabled={uploadingApk || !apkFile}
+              disabled={uploadingApk || !apkFile || !apkVersion.trim()}
               className="bento-pill bento-press inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-cobalt px-3 text-xs font-extrabold text-white disabled:opacity-50"
             >
               <Upload className="size-3.5" />
@@ -899,7 +894,17 @@ export function AdminConsole() {
                 <select
                   id="admin-tenant-plan"
                   value={tenantPlan}
-                  onChange={(e) => setTenantPlan(e.target.value as TenantPlan)}
+                  onChange={(e) => {
+                    const nextPlan = e.target.value as TenantPlan;
+                    setTenantPlan(nextPlan);
+                    const defaultQuota =
+                      nextPlan === "ENTERPRISE"
+                        ? 10000
+                        : nextPlan === "PRO"
+                          ? 1000
+                          : 100;
+                    setTenantQuota(String(defaultQuota));
+                  }}
                   className="min-h-11 w-full rounded-xl border-[1.5px] border-border bg-background px-3 text-sm font-bold text-foreground"
                 >
                   <option value="FREE">FREE</option>
@@ -1072,6 +1077,43 @@ export function AdminConsole() {
                 className="w-full rounded-xl border-[1.5px] border-border bg-background p-3 text-sm text-foreground"
                 required
               />
+            </div>
+
+            <div className="space-y-2 rounded-2xl border-[1.5px] border-border/30 bg-secondary/35 p-3">
+              <p className="text-xs font-extrabold text-foreground">
+                Default Enabled Modules
+              </p>
+              <div className="grid grid-cols-2 gap-2 text-xs font-bold">
+                {(
+                  [
+                    { key: "units", label: "Stock & Units" },
+                    { key: "agreements", label: "Workers / Partners" },
+                    { key: "schedules", label: "Recurring Schedules" },
+                    { key: "assets", label: "Assets & Leases" },
+                  ] as const
+                ).map((m) => (
+                  <label
+                    key={m.key}
+                    className="flex cursor-pointer items-center gap-2 rounded-lg bg-card px-2.5 py-2"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={tplEditor.defaultModules[m.key]}
+                      onChange={(e) =>
+                        setTplEditor((prev) => ({
+                          ...prev,
+                          defaultModules: {
+                            ...prev.defaultModules,
+                            [m.key]: e.target.checked,
+                          },
+                        }))
+                      }
+                      className="size-4 accent-cobalt"
+                    />
+                    <span>{m.label}</span>
+                  </label>
+                ))}
+              </div>
             </div>
 
             <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-foreground">

@@ -29,7 +29,9 @@ import {
 import { useWorkspace } from "@/components/shell/workspace-context";
 import { useLanguage } from "@/components/shell/language-context";
 import { getAssetTypeLabel, getScheduleCadenceLabel } from "@/lib/i18n";
+import { getWorkspaceUiProfile } from "@/lib/workspace-modules";
 import { AssetDetailSheet } from "@/components/plan/asset-detail-sheet";
+import { MonthlyBudgetsSection } from "@/components/plan/monthly-budgets-section";
 import { MorningDigestDialog } from "@/components/dashboard/morning-digest-dialog";
 import {
   formatPKR,
@@ -459,16 +461,26 @@ export function PlanHub() {
 
   const dueSchedules = schedules.filter((s) => s.isDue);
   const upcomingSchedules = schedules.filter((s) => !s.isDue);
+  const profile = getWorkspaceUiProfile(activeWorkspace);
+  const showSchedulesTab = profile.modules.schedules;
+  const showAssetsTab = profile.modules.assets;
+  const effectiveTab: "schedules" | "assets" =
+    activeTab === "assets" && !showAssetsTab
+      ? "schedules"
+      : activeTab === "schedules" && !showSchedulesTab && showAssetsTab
+        ? "assets"
+        : activeTab;
 
   return (
     <div className="space-y-5">
       <section className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="font-display text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
-            {t("plan.title")}
+            {t(profile.planLabelKey)}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {activeWorkspace.name} — {t("plan.subtitle")}
+            {activeWorkspace.name} —{" "}
+            {profile.hideGiveKharcha ? t("plan.subtitleHome") : t("plan.subtitle")}
           </p>
         </div>
 
@@ -485,7 +497,7 @@ export function PlanHub() {
             <button
               type="button"
               onClick={() =>
-                activeTab === "schedules"
+                effectiveTab === "schedules"
                   ? setNewScheduleOpen(true)
                   : setNewAssetOpen(true)
               }
@@ -493,7 +505,7 @@ export function PlanHub() {
             >
               <Plus className="size-4" />
               <span>
-                {activeTab === "schedules"
+                {effectiveTab === "schedules"
                   ? t("plan.newScheduleBtn")
                   : t("plan.newAssetBtn")}
               </span>
@@ -502,41 +514,49 @@ export function PlanHub() {
         ) : null}
       </section>
 
-      {/* 2-Tab Switcher */}
+      {/* Adaptive Tab Switcher */}
       <div
         role="tablist"
         aria-label="Plan views"
         className="inline-flex flex-wrap gap-1.5 rounded-2xl border-[1.5px] border-border bg-card p-1.5 shadow-[2px_2px_0px_var(--hf-shadow)]"
       >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "schedules"}
-          onClick={() => setActiveTab("schedules")}
-          className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-4 font-display text-sm font-bold ${
-            activeTab === "schedules"
-              ? "border-[1.5px] border-border bg-mint text-[#141413]"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <CalendarClock className="size-4" />
-          <span>{t("plan.tabSchedules")}</span>
-        </button>
+        {showSchedulesTab ? (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={effectiveTab === "schedules"}
+            onClick={() => setActiveTab("schedules")}
+            className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-4 font-display text-sm font-bold ${
+              effectiveTab === "schedules"
+                ? "border-[1.5px] border-border bg-mint text-[#141413]"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <CalendarClock className="size-4" />
+            <span>{t("plan.tabSchedules")}</span>
+          </button>
+        ) : null}
 
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "assets"}
-          onClick={() => setActiveTab("assets")}
-          className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-4 font-display text-sm font-bold ${
-            activeTab === "assets"
-              ? "border-[1.5px] border-border bg-mint text-[#141413]"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Building2 className="size-4" />
-          <span>{t("plan.tabAssets")}</span>
-        </button>
+        {showAssetsTab ? (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={effectiveTab === "assets"}
+            onClick={() => setActiveTab("assets")}
+            className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-4 font-display text-sm font-bold ${
+              effectiveTab === "assets"
+                ? "border-[1.5px] border-border bg-mint text-[#141413]"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Building2 className="size-4" />
+            <span>
+              {profile.hideGiveKharcha
+                ? t("plan.tabAssetsHome")
+                : t("plan.tabAssets")}
+            </span>
+          </button>
+        ) : null}
       </div>
 
       {errorMsg ? (
@@ -553,8 +573,10 @@ export function PlanHub() {
           <div className="h-40 animate-pulse rounded-2xl border-[1.5px] border-border/20 bg-card" />
           <div className="h-40 animate-pulse rounded-2xl border-[1.5px] border-border/20 bg-card" />
         </div>
-      ) : activeTab === "schedules" ? (
+      ) : effectiveTab === "schedules" ? (
         <div className="space-y-6">
+          <MonthlyBudgetsSection />
+
           {dueSchedules.length > 0 ? (
             <section className="space-y-3">
               <h2 className="flex items-center gap-2 font-display text-base font-extrabold text-foreground">

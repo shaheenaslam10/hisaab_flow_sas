@@ -12,13 +12,13 @@ import {
   ChevronDown,
   Home,
   Layers,
+  LayoutGrid,
   LogOut,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
   Settings,
-  ShieldCheck,
   Store,
   Sun,
   User,
@@ -26,10 +26,15 @@ import {
   Warehouse,
 } from "lucide-react";
 import type { WorkspaceType } from "@/generated/prisma/client";
-import { ROLE_LABELS, WORKSPACE_TYPE_LABELS } from "@/lib/mock-workspaces";
 import { useWorkspace } from "@/components/shell/workspace-context";
 import { useLanguage } from "@/components/shell/language-context";
-import type { I18nKey } from "@/lib/i18n";
+import { getRoleLabel, type I18nKey } from "@/lib/i18n";
+import { formatPKR } from "@/lib/ledger-types";
+import {
+  getSpaceGroup,
+  getWorkspaceAccent,
+  getWorkspaceUiProfile,
+} from "@/lib/workspace-modules";
 import { QuickAddSheet } from "@/components/shell/quick-add-sheet";
 import { NewWorkspaceDialog } from "@/components/shell/new-workspace-dialog";
 import { OfflineSyncBanner } from "@/components/shell/offline-sync-banner";
@@ -40,18 +45,6 @@ interface NavItem {
   labelKey: I18nKey;
   icon: React.ComponentType<{ className?: string }>;
 }
-
-const PRIMARY_NAV: NavItem[] = [
-  { href: "/", labelKey: "nav.home", icon: Home },
-  { href: "/ledger", labelKey: "nav.ledger", icon: BookOpenText },
-  { href: "/units", labelKey: "nav.units", icon: Box },
-  { href: "/people", labelKey: "nav.people", icon: Users },
-];
-
-const DESKTOP_NAV: NavItem[] = [
-  ...PRIMARY_NAV,
-  { href: "/plan", labelKey: "nav.plan", icon: CalendarClock },
-];
 
 const AUTH_ROUTES = new Set(["/login", "/register"]);
 const STANDALONE_PUBLIC_ROUTES = new Set(["/welcome", "/download"]);
@@ -95,16 +88,27 @@ function WorkspaceSwitcherPill({
   onOpenNewWorkspace: () => void;
   onOpenApplyTemplate: () => void;
 }) {
+  const pathname = usePathname();
+  const router = useRouter();
   const {
     workspaces,
     activeWorkspace,
     activeWorkspaceId,
     setActiveWorkspaceId,
+    dataRevision,
     logout,
   } = useWorkspace();
-  const { t } = useLanguage();
+  const { locale, t } = useLanguage();
   const canApplyTemplate = activeWorkspace?.role === "PRIMARY_OWNER";
+  const canCreateSpace =
+    workspaces.length === 0 ||
+    workspaces.some(
+      (ws) => ws.role === "PRIMARY_OWNER" || ws.role === "CO_OWNER"
+    );
   const [open, setOpen] = React.useState(false);
+  const [balancesBySpace, setBalancesBySpace] = React.useState<
+    Record<string, string>
+  >({});
   const containerRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
@@ -131,9 +135,39 @@ function WorkspaceSwitcherPill({
     };
   }, [open]);
 
+  React.useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    fetch("/api/v1/spaces/overview", {
+      credentials: "include",
+      cache: "no-store",
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload) => {
+        if (cancelled || !payload?.data?.spaces) return;
+        const nextMap: Record<string, string> = {};
+        for (const sp of payload.data.spaces as Array<{
+          id: string;
+          walletBalance: string;
+        }>) {
+          nextMap[sp.id] = sp.walletBalance;
+        }
+        setBalancesBySpace(nextMap);
+      })
+      .catch(() => {
+        // Offline or network hiccup — keep cached or omit live balance silently
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, dataRevision]);
+
   const handleSelect = (id: string) => {
     setActiveWorkspaceId(id);
     setOpen(false);
+    if (pathname === "/spaces") {
+      router.push("/");
+    }
   };
 
   if (!activeWorkspace) {
@@ -144,13 +178,80 @@ function WorkspaceSwitcherPill({
         className="bento-pill bento-press flex min-h-11 cursor-pointer items-center gap-2 rounded-full bg-mint px-4 font-display text-sm font-bold text-[#141413]"
       >
         <Plus className="size-4" />
-        <span>New Workspace</span>
+        <span>{t("nav.addNewSpace")}</span>
       </button>
     );
   }
 
+  const activeProfile = getWorkspaceUiProfile(activeWorkspace);
+  const isAllSpacesRoute = pathname === "/spaces";
+  const businessSpaces = workspaces.filter(
+    (ws) => getSpaceGroup(ws.type) === "BUSINESS"
+  );
+  const lifeSpaces = workspaces.filter(
+    (ws) => getSpaceGroup(ws.type) === "LIFE"
+  );
+
+  const renderSpaceRow = (ws: (typeof workspaces)[number]) => {
+    const isSelected = !isAllSpacesRoute && ws.id === activeWorkspaceId;
+    const accent = getWorkspaceAccent(ws.type, ws.template);
+    const liveBalance = balancesBySpace[ws.id];
+
+    return (
+      <button
+        key={ws.id}
+        type="button"
+        role="option"
+        aria-selected={isSelected}
+        onClick={() => handleSelect(ws.id)}
+        className={`flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-start transition-colors ${
+          isSelected
+            ? "border-[1.5px] border-border bg-mint text-[#141413]"
+            : "text-foreground hover:bg-secondary"
+        }`}
+      >
+        <span
+          className={`flex size-8 shrink-0 items-center justify-center rounded-lg border border-border ${
+            isSelected
+              ? "bg-white text-[#141413]"
+              : `${accent.iconBg} ${accent.iconText}`
+          }`}
+        >
+          <WorkspaceIcon type={ws.type} className="size-4" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-display text-sm font-bold leading-tight">
+            {ws.name}
+          </span>
+          <span className="mt-0.5 flex items-center gap-1.5">
+            <span
+              className={`rounded-full px-1.5 py-0.25 text-[10px] font-bold ${
+                isSelected
+                  ? "bg-[#141413]/10 text-[#141413]"
+                  : "bg-secondary text-muted-foreground"
+              }`}
+            >
+              {getRoleLabel(locale, ws.role)}
+            </span>
+          </span>
+        </span>
+        {liveBalance !== undefined && ws.role !== "CONTRIBUTOR" ? (
+          <span
+            dir="ltr"
+            className={`tabular-nums shrink-0 font-display text-xs font-extrabold ${
+              isSelected ? "text-[#141413]" : "text-foreground"
+            }`}
+          >
+            {formatPKR(liveBalance)}
+          </span>
+        ) : null}
+        {isSelected ? <Check className="size-4 shrink-0" /> : null}
+      </button>
+    );
+  };
+
   return (
-    <div ref={containerRef} className="relative min-w-0 flex-1 sm:max-w-xs">
+    <div ref={containerRef} className="relative min-w-0 flex-1 sm:max-w-sm">
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
@@ -158,17 +259,31 @@ function WorkspaceSwitcherPill({
         aria-haspopup="listbox"
         className="bento-pill bento-press flex min-h-11 w-full max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-full bg-card ps-2 pe-2.5 text-start sm:gap-2.5 sm:ps-2.5 sm:pe-3.5"
       >
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-mint text-[#141413]">
-          <WorkspaceIcon type={activeWorkspace.type} className="size-4" />
+        <span
+          className={`flex size-7 shrink-0 items-center justify-center rounded-full border border-border ${
+            isAllSpacesRoute
+              ? "bg-cobalt text-white"
+              : `${activeProfile.accent.iconBg} ${activeProfile.accent.iconText}`
+          }`}
+        >
+          {isAllSpacesRoute ? (
+            <LayoutGrid className="size-3.5" />
+          ) : (
+            <WorkspaceIcon type={activeWorkspace.type} className="size-4" />
+          )}
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate font-display text-sm font-bold leading-tight text-foreground">
-            {activeWorkspace.name}
+            {isAllSpacesRoute ? t("nav.allSpaces") : activeWorkspace.name}
           </span>
         </span>
-        <span className="hidden rounded-full bg-secondary px-2 py-0.5 text-[11px] font-semibold text-muted-foreground sm:inline-block">
-          {WORKSPACE_TYPE_LABELS[activeWorkspace.type]}
-        </span>
+        {!isAllSpacesRoute ? (
+          <span
+            className={`hidden shrink-0 rounded-full border border-border/40 px-2 py-0.5 text-[10px] font-extrabold sm:inline-block ${activeProfile.accent.badgeBg} ${activeProfile.accent.badgeText}`}
+          >
+            {t(activeProfile.groupLabelKey)}
+          </span>
+        ) : null}
         <ChevronDown
           className={`size-4 shrink-0 text-foreground transition-transform duration-150 ${
             open ? "rotate-180" : ""
@@ -179,58 +294,66 @@ function WorkspaceSwitcherPill({
       {open ? (
         <div
           role="listbox"
-          aria-label="Switch workspace"
-          className="bento-card absolute top-[calc(100%+8px)] start-0 z-40 w-80 p-2"
+          aria-label={t("nav.yourWorkspaces")}
+          className="bento-card absolute top-[calc(100%+8px)] start-0 z-40 w-[min(21rem,calc(100vw-1.5rem))] p-2.5"
         >
-          <p className="px-2.5 pt-1 pb-2 text-xs font-semibold text-muted-foreground">
-            {t("nav.yourWorkspaces")}
-          </p>
-          <div className="max-h-72 space-y-1 overflow-y-auto">
-            {workspaces.map((ws) => {
-              const isSelected = ws.id === activeWorkspaceId;
-              return (
-                <button
-                  key={ws.id}
-                  type="button"
-                  role="option"
-                  aria-selected={isSelected}
-                  onClick={() => handleSelect(ws.id)}
-                  className={`flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 text-start transition-colors ${
-                    isSelected
-                      ? "border-[1.5px] border-border bg-mint text-[#141413]"
-                      : "hover:bg-secondary text-foreground"
-                  }`}
-                >
-                  <span
-                    className={`flex size-8 shrink-0 items-center justify-center rounded-lg border border-border ${
-                      isSelected
-                        ? "bg-white text-[#141413]"
-                        : "bg-secondary text-foreground"
-                    }`}
-                  >
-                    <WorkspaceIcon type={ws.type} className="size-4" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-display text-sm font-bold">
-                      {ws.name}
-                    </span>
-                    <span
-                      className={`block text-xs ${
-                        isSelected
-                          ? "text-[#141413]/75"
-                          : "text-muted-foreground"
-                      }`}
-                    >
-                      {ROLE_LABELS[ws.role]}
-                    </span>
-                  </span>
-                  {isSelected ? <Check className="size-4 shrink-0" /> : null}
-                </button>
-              );
-            })}
+          {/* Pinned All Spaces Overview */}
+          <Link
+            href="/spaces"
+            onClick={() => setOpen(false)}
+            className={`bento-press mb-2 flex min-h-11 w-full items-center gap-2.5 rounded-xl border-[1.5px] border-border px-3 py-2 text-start transition-colors ${
+              isAllSpacesRoute
+                ? "bg-cobalt text-white"
+                : "bg-cobalt/10 text-foreground hover:bg-cobalt/20"
+            }`}
+          >
+            <span
+              className={`flex size-8 shrink-0 items-center justify-center rounded-lg border border-border ${
+                isAllSpacesRoute
+                  ? "bg-white text-[#141413]"
+                  : "bg-cobalt text-white"
+              }`}
+            >
+              <LayoutGrid className="size-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-display text-sm font-extrabold leading-tight">
+                {t("nav.allSpacesOverview")}
+              </span>
+              <span
+                className={`block truncate text-[11px] ${
+                  isAllSpacesRoute ? "text-white/80" : "text-muted-foreground"
+                }`}
+              >
+                {workspaces.length} {t("nav.allSpaces").toLowerCase()}
+              </span>
+            </span>
+            {isAllSpacesRoute ? <Check className="size-4 shrink-0" /> : null}
+          </Link>
+
+          <div className="max-h-72 space-y-2.5 overflow-y-auto pe-0.5">
+            {businessSpaces.length > 0 ? (
+              <div>
+                <p className="px-2 pb-1 text-[10px] font-extrabold tracking-wider text-muted-foreground uppercase">
+                  {t("nav.groupBusiness")}
+                </p>
+                <div className="space-y-1">
+                  {businessSpaces.map(renderSpaceRow)}
+                </div>
+              </div>
+            ) : null}
+
+            {lifeSpaces.length > 0 ? (
+              <div>
+                <p className="px-2 pb-1 text-[10px] font-extrabold tracking-wider text-muted-foreground uppercase">
+                  {t("nav.groupLife")}
+                </p>
+                <div className="space-y-1">{lifeSpaces.map(renderSpaceRow)}</div>
+              </div>
+            ) : null}
           </div>
 
-          <div className="mt-2 space-y-1.5 border-t border-border/15 pt-2">
+          <div className="mt-2.5 space-y-1.5 border-t border-border/15 pt-2.5">
             {canApplyTemplate ? (
               <button
                 type="button"
@@ -244,17 +367,19 @@ function WorkspaceSwitcherPill({
                 <span>{t("nav.applyTemplate")}</span>
               </button>
             ) : null}
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                onOpenNewWorkspace();
-              }}
-              className="bento-press flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border-[1.5px] border-dashed border-border bg-secondary/70 px-3 text-xs font-bold text-foreground hover:bg-secondary"
-            >
-              <Plus className="size-4" />
-              <span>{t("nav.newWorkspace")}</span>
-            </button>
+            {canCreateSpace ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenNewWorkspace();
+                }}
+                className="bento-pill bento-press flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-mint px-3 text-xs font-extrabold text-[#141413] hover:bg-mint/90"
+              >
+                <Plus className="size-4" />
+                <span>{t("nav.addNewSpace")}</span>
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => {
@@ -311,10 +436,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const isContributorOnly = activeWorkspace?.role === "CONTRIBUTOR";
   const isCustodianOnly = activeWorkspace?.role === "CUSTODIAN";
+  const activeProfile = activeWorkspace
+    ? getWorkspaceUiProfile(activeWorkspace)
+    : null;
 
   React.useEffect(() => {
     if (authStatus !== "authenticated" || !activeWorkspace) return;
-    if (pathname.startsWith("/admin") || pathname.startsWith("/settings")) return;
+    if (pathname.startsWith("/settings") || pathname.startsWith("/spaces")) {
+      return;
+    }
 
     if (isContributorOnly && pathname !== "/") {
       router.replace("/");
@@ -329,7 +459,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [authStatus, activeWorkspace, isContributorOnly, isCustodianOnly, pathname, router]);
 
   const isAuthPage = AUTH_ROUTES.has(pathname);
-  const isStandalonePublic = STANDALONE_PUBLIC_ROUTES.has(pathname);
+  const isStandalonePublic =
+    STANDALONE_PUBLIC_ROUTES.has(pathname) || pathname.startsWith("/join/");
 
   if (isStandalonePublic) {
     return <>{children}</>;
@@ -392,6 +523,63 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
 
+  const showUnitsTab = activeProfile ? activeProfile.modules.units : true;
+  const showPlanTab = activeProfile
+    ? activeProfile.modules.schedules || activeProfile.modules.assets
+    : true;
+  const peopleLabelKey: I18nKey = activeProfile?.peopleLabelKey ?? "nav.people";
+  const planLabelKey: I18nKey = activeProfile?.planLabelKey ?? "nav.plan";
+  const planShortLabelKey: I18nKey =
+    activeProfile?.planShortLabelKey ?? "nav.planShort";
+
+  const desktopSpaceNav: NavItem[] = (() => {
+    const items: NavItem[] = [{ href: "/", labelKey: "nav.home", icon: Home }];
+    if (isContributorOnly) return items;
+    items.push({ href: "/ledger", labelKey: "nav.ledger", icon: BookOpenText });
+    if (isCustodianOnly) return items;
+    if (showUnitsTab) {
+      items.push({ href: "/units", labelKey: "nav.units", icon: Box });
+    }
+    items.push({ href: "/people", labelKey: peopleLabelKey, icon: Users });
+    if (showPlanTab) {
+      items.push({ href: "/plan", labelKey: planLabelKey, icon: CalendarClock });
+    }
+    return items;
+  })();
+
+  const mobileLeftNav: NavItem[] = [
+    { href: "/", labelKey: "nav.home", icon: Home },
+    { href: "/ledger", labelKey: "nav.ledger", icon: BookOpenText },
+  ];
+
+  const mobileRightNav: NavItem[] = (() => {
+    if (isCustodianOnly) {
+      return [
+        { href: "/spaces", labelKey: "nav.allSpaces", icon: LayoutGrid },
+        { href: "/settings", labelKey: "nav.settings", icon: Settings },
+      ];
+    }
+    if (showUnitsTab) {
+      return [
+        { href: "/units", labelKey: "nav.units", icon: Box },
+        { href: "/people", labelKey: peopleLabelKey, icon: Users },
+      ];
+    }
+    if (showPlanTab) {
+      return [
+        { href: "/plan", labelKey: planShortLabelKey, icon: CalendarClock },
+        { href: "/people", labelKey: peopleLabelKey, icon: Users },
+      ];
+    }
+    return [
+      { href: "/spaces", labelKey: "nav.allSpaces", icon: LayoutGrid },
+      { href: "/people", labelKey: peopleLabelKey, icon: Users },
+    ];
+  })();
+
+  const showMobileTopPlanShortcut =
+    !isContributorOnly && !isCustodianOnly && showUnitsTab && showPlanTab;
+
   return (
     <div className="flex min-h-screen w-full bg-background text-foreground">
       {/* Desktop Collapsible Left Rail */}
@@ -451,13 +639,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         ) : null}
 
-        <nav className="mt-5 flex-1 space-y-2 px-3">
-          {(isContributorOnly
-            ? PRIMARY_NAV.slice(0, 1)
-            : isCustodianOnly
-              ? PRIMARY_NAV.slice(0, 2)
-              : DESKTOP_NAV
-          ).map((item) => {
+        <nav className="mt-4 flex-1 space-y-1.5 px-3">
+          {/* Pinned All Spaces Shortcut */}
+          <Link
+            href="/spaces"
+            title={collapsed ? t("nav.allSpaces") : undefined}
+            className={`flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-bold transition-colors ${
+              collapsed ? "justify-center px-0" : ""
+            } ${
+              isActive("/spaces")
+                ? "bento-pill bg-cobalt text-white"
+                : "border-[1.5px] border-dashed border-border/40 bg-secondary/40 text-foreground hover:bg-secondary"
+            }`}
+          >
+            <LayoutGrid className="size-5 shrink-0" />
+            {!collapsed ? <span>{t("nav.allSpaces")}</span> : null}
+          </Link>
+
+          <div className="my-2 border-t border-border/15" />
+
+          {desktopSpaceNav.map((item) => {
             const Icon = item.icon;
             const active = isActive(item.href);
             const label = t(item.labelKey);
@@ -475,27 +676,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 }`}
               >
                 <Icon className="size-5 shrink-0" />
-                {!collapsed ? <span>{label}</span> : null}
+                {!collapsed ? <span className="truncate">{label}</span> : null}
               </Link>
             );
           })}
-
-          {currentUser?.isSuperAdmin ? (
-            <Link
-              href="/admin"
-              title={collapsed ? t("nav.admin") : undefined}
-              className={`flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold transition-colors ${
-                collapsed ? "justify-center px-0" : ""
-              } ${
-                isActive("/admin")
-                  ? "bento-pill bg-cobalt text-white"
-                  : "text-muted-foreground hover:bg-secondary hover:text-foreground"
-              }`}
-            >
-              <ShieldCheck className="size-5 shrink-0" />
-              {!collapsed ? <span>{t("nav.admin")}</span> : null}
-            </Link>
-          ) : null}
         </nav>
 
         <div className="space-y-2 border-t-[1.5px] border-border/15 p-3">
@@ -525,15 +709,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <p className="truncate font-display text-xs font-bold text-foreground">
                   {currentUser?.name}
                 </p>
-                {currentUser?.isSuperAdmin ? (
-                  <span
-                    title="Platform Super Admin"
-                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-cobalt px-2 py-0.5 text-[10px] font-bold text-white"
-                  >
-                    <ShieldCheck className="size-3" />
-                    <span>Admin</span>
-                  </span>
-                ) : null}
               </div>
               <p className="mt-0.5 truncate text-xs text-muted-foreground">
                 {currentUser?.email ?? currentUser?.phone}
@@ -598,24 +773,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span>{locale === "en" ? "اردو" : "EN"}</span>
               </button>
 
-              {currentUser?.isSuperAdmin ? (
-                <Link
-                  href="/admin"
-                  aria-label="Super Admin Console"
-                  className={`bento-pill bento-press inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold md:hidden ${
-                    pathname.startsWith("/admin")
-                      ? "bg-cobalt text-white"
-                      : "bg-card text-foreground hover:bg-secondary"
-                  }`}
-                >
-                  <ShieldCheck className="size-4" />
-                  <span className="hidden sm:inline">{t("nav.admin")}</span>
-                </Link>
-              ) : null}
-              {!isContributorOnly && !isCustodianOnly ? (
+              {showMobileTopPlanShortcut ? (
                 <Link
                   href="/plan"
-                  aria-label="Plan and Assets"
+                  aria-label={t(planLabelKey)}
                   className={`bento-pill bento-press inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold md:hidden ${
                     pathname.startsWith("/plan")
                       ? "bg-mint text-[#141413]"
@@ -623,7 +784,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   }`}
                 >
                   <CalendarClock className="size-4" />
-                  <span className="hidden sm:inline">{t("nav.planShort")}</span>
+                  <span className="hidden sm:inline">{t(planShortLabelKey)}</span>
                 </Link>
               ) : null}
 
@@ -673,7 +834,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           className="print-hide fixed inset-x-0 bottom-0 z-40 border-t-[1.5px] border-border bg-card/95 backdrop-blur-md md:hidden"
         >
           <div className="mx-auto grid max-w-lg grid-cols-5 items-center gap-1 px-2 pt-1.5 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
-            {PRIMARY_NAV.slice(0, 2).map((item) => {
+            {mobileLeftNav.map((item) => {
               const Icon = item.icon;
               const active = isActive(item.href);
               return (
@@ -703,7 +864,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
             </div>
 
-            {PRIMARY_NAV.slice(2).map((item) => {
+            {mobileRightNav.map((item) => {
               const Icon = item.icon;
               const active = isActive(item.href);
               return (

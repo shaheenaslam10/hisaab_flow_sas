@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from "@capacitor/cli";
 
 const serverUrl =
-  process.env.CAPACITOR_SERVER_URL?.trim() || "http://10.0.2.2:3000";
+  process.env.CAPACITOR_SERVER_URL?.trim() || "https://hisab.creamcloud.org";
 
 const config: CapacitorConfig = {
   appId: "com.hisaabflow.app",
@@ -14,6 +14,7 @@ const config: CapacitorConfig = {
   },
   android: {
     allowMixedContent: false,
+    appendUserAgent: " HisaabFlowClient",
     backgroundColor: "#FAF8F4",
   },
 };

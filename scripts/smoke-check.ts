@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 
-// Ensure zero-DB execution even if .env is absent; pg.Pool connects lazily and no queries are run here.
+// Ensure zero-DB execution even if .env is absent; the driver connects lazily and no queries are run here.
 if (!process.env.DATABASE_URL) {
-  process.env.DATABASE_URL = "postgresql://smoke:smoke@localhost:5432/smoke";
+  process.env.DATABASE_URL = "mysql://smoke:smoke@localhost:3306/smoke";
 }
 
 async function runSmokeChecks() {
@@ -21,9 +21,13 @@ async function runSmokeChecks() {
     { isValidApkMagicBytes },
     { computePartyStatementEntries },
     { escapeCsvCell },
-    { buildWhatsAppUrl, formatPartyKhattaWhatsApp, formatSettlementSlipWhatsApp },
+    { buildWhatsAppUrl, formatPartyKhattaWhatsApp, formatSettlementSlipWhatsApp, formatSalesInvoiceWhatsApp },
     { DICTIONARIES },
     { formatMorningDigestWhatsApp },
+    { getWorkspaceUiProfile },
+    { unitCodePrefixForWorkspace, calculateProportionalBulkCogs },
+    { calculateInvoiceTotals },
+    { checkPlanLimit },
   ] = await Promise.all([
     import("../src/generated/prisma/client"),
     import("../src/lib/rbac"),
@@ -37,6 +41,10 @@ async function runSmokeChecks() {
     import("../src/lib/whatsapp-share"),
     import("../src/lib/i18n"),
     import("../src/lib/digest"),
+    import("../src/lib/workspace-modules"),
+    import("../src/lib/units"),
+    import("../src/lib/invoices"),
+    import("../src/lib/plan-limits"),
   ]);
 
   let passed = 0;
@@ -49,8 +57,7 @@ async function runSmokeChecks() {
   console.log("Running HisaabFlow Sprint 6 zero-DB smoke checks...\n");
 
   // 1. RBAC Hierarchy & Permissions
-  check("RBAC hierarchy ordering (SUPER_ADMIN > PRIMARY_OWNER > CO_OWNER > MANAGER > CUSTODIAN > CONTRIBUTOR)", () => {
-    assert.ok(ROLE_HIERARCHY.SUPER_ADMIN > ROLE_HIERARCHY.PRIMARY_OWNER);
+  check("RBAC hierarchy ordering (PRIMARY_OWNER > CO_OWNER > MANAGER > CUSTODIAN > CONTRIBUTOR)", () => {
     assert.ok(ROLE_HIERARCHY.PRIMARY_OWNER > ROLE_HIERARCHY.CO_OWNER);
     assert.ok(ROLE_HIERARCHY.CO_OWNER > ROLE_HIERARCHY.PARTNER);
     assert.ok(ROLE_HIERARCHY.PARTNER > ROLE_HIERARCHY.MANAGER);
@@ -72,7 +79,6 @@ async function runSmokeChecks() {
   });
 
   check("Role management boundaries (canManageTargetRole)", () => {
-    assert.equal(canManageTargetRole("SUPER_ADMIN", "PRIMARY_OWNER"), true);
     assert.equal(canManageTargetRole("PRIMARY_OWNER", "CO_OWNER"), true);
     assert.equal(canManageTargetRole("CO_OWNER", "PRIMARY_OWNER"), false);
     assert.equal(canManageTargetRole("CO_OWNER", "MANAGER"), true);
@@ -351,6 +357,175 @@ async function runSmokeChecks() {
       isValidApkMagicBytes(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00])),
       true
     );
+  });
+
+  // 9. Sprint 10: Adaptive Space Module Presets, Overrides & Grouping
+  check("getWorkspaceUiProfile resolves smart defaults and custom module overrides cleanly", () => {
+    const shop = getWorkspaceUiProfile({
+      type: "BUSINESS",
+      template: "FURNITURE_SHOP",
+      enabledModules: null,
+    });
+    assert.equal(shop.group, "BUSINESS");
+    assert.deepEqual(shop.modules, {
+      units: true,
+      agreements: true,
+      schedules: true,
+      assets: true,
+    });
+    assert.equal(shop.hideGiveKharcha, false);
+
+    const retail = getWorkspaceUiProfile({
+      type: "BUSINESS",
+      template: "RETAIL_GENERAL",
+      enabledModules: null,
+    });
+    assert.deepEqual(retail.modules, {
+      units: true,
+      agreements: false,
+      schedules: true,
+      assets: false,
+    });
+
+    const home = getWorkspaceUiProfile({
+      type: "HOME",
+      template: "HOME_HOUSEHOLD",
+      enabledModules: null,
+    });
+    assert.equal(home.group, "LIFE");
+    assert.deepEqual(home.modules, {
+      units: false,
+      agreements: false,
+      schedules: true,
+      assets: true,
+    });
+    assert.equal(home.hideGiveKharcha, true);
+    assert.equal(home.peopleLabelKey, "space.labelFamilyVendors");
+    assert.equal(home.planLabelKey, "space.labelBillsUpkeep");
+
+    const personal = getWorkspaceUiProfile({
+      type: "PERSONAL",
+      template: "CUSTOM",
+      enabledModules: null,
+    });
+    assert.equal(personal.group, "LIFE");
+    assert.deepEqual(personal.modules, {
+      units: false,
+      agreements: false,
+      schedules: true,
+      assets: false,
+    });
+    assert.equal(personal.hideGiveKharcha, true);
+    assert.equal(personal.peopleLabelKey, "space.labelBorrowLend");
+
+    const homeCustom = getWorkspaceUiProfile({
+      type: "HOME",
+      template: "HOME_HOUSEHOLD",
+      enabledModules: { units: true, agreements: false, schedules: true, assets: true },
+    });
+    assert.equal(homeCustom.modules.units, true);
+    assert.equal(homeCustom.modules.agreements, false);
+  });
+
+  // 10. Multi-Persona Audit Regression Checks: Retail STK prefix & Settlement Prior Balance
+  check("unitCodePrefixForWorkspace uses STK for retail/custom and FUR only for furniture/workshop", () => {
+    assert.equal(unitCodePrefixForWorkspace("STOCK", "RETAIL_GENERAL"), "STK");
+    assert.equal(unitCodePrefixForWorkspace("STOCK", "CUSTOM"), "STK");
+    assert.equal(unitCodePrefixForWorkspace("REFURBISH", "FURNITURE_SHOP"), "FUR");
+    assert.equal(unitCodePrefixForWorkspace("RAW_MATERIAL", "RETAIL_GENERAL"), "RAW");
+    assert.equal(unitCodePrefixForWorkspace("PASS_THROUGH", "FURNITURE_SHOP"), "PTB");
+  });
+
+  check("formatSettlementSlipWhatsApp includes prior carried balance when net differs from current logs", () => {
+    const slip = formatSettlementSlipWhatsApp({
+      workspaceName: "Main Furniture Shop",
+      partyName: "Ustad Rafiq",
+      approvedLogsTotal: "4500.00",
+      kharchaDeducted: "0.00",
+      netPaidAmount: "9650.00",
+      direction: "WORKSPACE_PAID_PARTY",
+      settledAt: "2026-12-22T10:00:00.000Z",
+    });
+    assert.ok(slip.includes("Previous Carried Balance"));
+    assert.ok(slip.includes("5,150"));
+    assert.ok(slip.includes("9,650"));
+  });
+
+  // 11. Sprint 11: Proportional Bulk COGS, Multi-Item Invoice Math, Plan Limits & WhatsApp Invoice Formatter
+  check("calculateProportionalBulkCogs allocates exact per-unit COGS on partial bulk stock sales", () => {
+    const cogs1 = calculateProportionalBulkCogs(
+      new Prisma.Decimal("70000.00"),
+      new Prisma.Decimal("10"),
+      new Prisma.Decimal("1")
+    );
+    assert.equal(cogs1.toFixed(2), "7000.00");
+
+    const cogs2 = calculateProportionalBulkCogs(
+      new Prisma.Decimal("63000.00"),
+      new Prisma.Decimal("9"),
+      new Prisma.Decimal("3")
+    );
+    assert.equal(cogs2.toFixed(2), "21000.00");
+
+    const fullDeplete = calculateProportionalBulkCogs(
+      new Prisma.Decimal("42000.00"),
+      new Prisma.Decimal("6"),
+      new Prisma.Decimal("6")
+    );
+    assert.equal(fullDeplete.toFixed(2), "42000.00");
+  });
+
+  check("calculateInvoiceTotals computes subtotal, discount, paid, due & blocks invalid discount", () => {
+    const totals = calculateInvoiceTotals(
+      [
+        { quantity: new Prisma.Decimal("2"), unitPrice: new Prisma.Decimal("8500") },
+        { quantity: new Prisma.Decimal("1"), unitPrice: new Prisma.Decimal("3000") },
+      ],
+      new Prisma.Decimal("1000"),
+      new Prisma.Decimal("15000")
+    );
+    assert.equal(totals.subtotal.toFixed(2), "20000.00");
+    assert.equal(totals.totalAmount.toFixed(2), "19000.00");
+    assert.equal(totals.dueAmount.toFixed(2), "4000.00");
+
+    assert.throws(() =>
+      calculateInvoiceTotals(
+        [{ quantity: new Prisma.Decimal("1"), unitPrice: new Prisma.Decimal("500") }],
+        new Prisma.Decimal("600"),
+        new Prisma.Decimal("0")
+      )
+    );
+  });
+
+  check("checkPlanLimit enforces FREE/PRO/ENTERPRISE workspace and member caps", () => {
+    assert.equal(checkPlanLimit("FREE", "workspaces", 1).allowed, true);
+    assert.equal(checkPlanLimit("FREE", "workspaces", 2).allowed, false);
+    assert.equal(checkPlanLimit("FREE", "members", 4).allowed, false);
+    assert.equal(checkPlanLimit("PRO", "workspaces", 9).allowed, true);
+    assert.equal(checkPlanLimit("PRO", "members", 25).allowed, false);
+    assert.equal(checkPlanLimit("ENTERPRISE", "workspaces", 500).allowed, true);
+  });
+
+  check("formatSalesInvoiceWhatsApp produces itemized receipt with discount and balance due", () => {
+    const text = formatSalesInvoiceWhatsApp({
+      workspaceName: "Bilal Mart",
+      invoiceNumber: "INV-0001",
+      issuedAt: "2026-12-22T10:00:00.000Z",
+      customerName: "Imran Store",
+      items: [
+        { description: "Sugar 50kg Bag", quantity: "2", unitPrice: "8500", lineTotal: "17000" },
+        { description: "Cooking Oil 5L", quantity: "1", unitPrice: "3000", lineTotal: "3000" },
+      ],
+      subtotal: "20000",
+      discountAmount: "1000",
+      totalAmount: "19000",
+      paidAmount: "15000",
+      dueAmount: "4000",
+    });
+    assert.ok(text.includes("INV-0001"));
+    assert.ok(text.includes("Bilal Mart"));
+    assert.ok(text.includes("Discount: -Rs. 1,000"));
+    assert.ok(text.includes("Balance Due (Baqaya): Rs. 4,000"));
   });
 
   console.log(`\nAll ${passed} smoke checks passed cleanly!`);

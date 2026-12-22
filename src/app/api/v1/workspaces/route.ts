@@ -4,16 +4,25 @@ import { ApiError, apiSuccess, handleApiError } from "@/lib/api";
 import { writeAuditLog } from "@/lib/audit";
 import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { assertTenantWorkspaceLimit } from "@/lib/plan-limits";
 import {
+  applyTemplateCategoriesToWorkspace,
+  parseTemplateCategoriesJson,
   seedDefaultCategories,
   seedStarterWallet,
 } from "@/lib/template-seeds";
+import { parseEnabledModules } from "@/lib/workspace-modules";
 import { getUserWorkspaces } from "@/lib/workspace-queries";
+
+const WORKSPACE_TEMPLATE_ENUMS = new Set<string>(
+  Object.values(WorkspaceTemplate)
+);
 
 const createWorkspaceSchema = z.object({
   name: z.string().trim().min(2, "Workspace name must be at least 2 characters").max(100),
   type: z.nativeEnum(WorkspaceType),
   template: z.nativeEnum(WorkspaceTemplate).default("CUSTOM"),
+  templateCode: z.string().trim().min(2).max(40).optional(),
   currency: z.string().trim().min(3).max(5).default("PKR"),
   tenantId: z.string().trim().min(1).optional(),
 });
@@ -62,7 +71,6 @@ export async function POST(req: Request) {
       }
 
       const canCreateInTenant =
-        user.isSuperAdmin ||
         tenant.ownerUserId === user.id ||
         tenant.workspaces.some((ws) => ws.members.length > 0);
 
@@ -101,6 +109,23 @@ export async function POST(req: Request) {
       }
     }
 
+    if (targetTenantId) {
+      await assertTenantWorkspaceLimit(targetTenantId);
+    }
+
+    const requestedCode = (
+      input.templateCode ?? input.template
+    ).toUpperCase();
+    const dbTemplate = await db.industryTemplate.findFirst({
+      where: { code: requestedCode, isActive: true },
+    });
+    const resolvedEnumTemplate: WorkspaceTemplate = WORKSPACE_TEMPLATE_ENUMS.has(
+      requestedCode
+    )
+      ? (requestedCode as WorkspaceTemplate)
+      : "CUSTOM";
+    const initialModules = parseEnabledModules(dbTemplate?.defaultModules);
+
     const created = await db.$transaction(async (tx) => {
       let resolvedTenantId = targetTenantId;
       if (!resolvedTenantId) {
@@ -118,8 +143,9 @@ export async function POST(req: Request) {
           tenantId: resolvedTenantId,
           name: input.name,
           type: input.type,
-          template: input.template,
+          template: resolvedEnumTemplate,
           currency: input.currency.toUpperCase(),
+          ...(initialModules ? { enabledModules: initialModules } : {}),
         },
         include: {
           tenant: { select: { id: true, name: true, plan: true } },
@@ -135,7 +161,18 @@ export async function POST(req: Request) {
         },
       });
 
-      await seedDefaultCategories(workspace.id, workspace.template, tx);
+      const customCategories = dbTemplate
+        ? parseTemplateCategoriesJson(dbTemplate.defaultCategories)
+        : [];
+      if (customCategories.length > 0) {
+        await applyTemplateCategoriesToWorkspace(
+          workspace.id,
+          customCategories,
+          tx
+        );
+      } else {
+        await seedDefaultCategories(workspace.id, workspace.template, tx);
+      }
       await seedStarterWallet(workspace.id, user.id, workspace.template, tx);
 
       await writeAuditLog(
@@ -168,6 +205,7 @@ export async function POST(req: Request) {
         type: created.workspace.type,
         template: created.workspace.template,
         currency: created.workspace.currency,
+        enabledModules: parseEnabledModules(created.workspace.enabledModules),
         role: created.membership.role,
         canViewProfit: created.membership.canViewProfit,
         scopeNote: created.membership.scopeNote,

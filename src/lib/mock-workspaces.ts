@@ -4,6 +4,7 @@ import type {
   WorkspaceTemplate,
   WorkspaceType,
 } from "@/generated/prisma/client";
+import type { WorkspaceModules } from "@/lib/workspace-modules";
 
 export type QuickActionId =
   | "log-expense"
@@ -18,7 +19,6 @@ export interface AuthenticatedUserDTO {
   email: string | null;
   phone: string | null;
   preferredLocale?: string;
-  isSuperAdmin: boolean;
   isActive: boolean;
 }
 
@@ -31,6 +31,7 @@ export interface WorkspaceItemDTO {
   type: WorkspaceType;
   template: WorkspaceTemplate;
   currency: string;
+  enabledModules?: Partial<WorkspaceModules> | null;
   role: WorkspaceRole;
   canViewProfit: boolean;
   scopeNote: string | null;

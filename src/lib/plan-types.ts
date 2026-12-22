@@ -88,7 +88,8 @@ export type SmartNudgeType =
   | "LOW_STOCK"
   | "SETTLEMENT_DUE"
   | "PENDING_APPROVAL"
-  | "CUSTODIAN_BALANCE";
+  | "CUSTODIAN_BALANCE"
+  | "BUDGET_ALERT";
 
 export type SmartNudgePriority = "URGENT" | "ACTION" | "INFO";
 

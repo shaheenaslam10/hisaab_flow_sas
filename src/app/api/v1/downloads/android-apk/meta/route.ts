@@ -4,7 +4,9 @@ import { getAndroidReleaseMeta } from "@/lib/releases";
 export async function GET() {
   try {
     const meta = await getAndroidReleaseMeta();
-    return apiSuccess(meta);
+    const response = apiSuccess(meta);
+    response.headers.set("Cache-Control", "no-store");
+    return response;
   } catch (error) {
     return handleApiError(error);
   }

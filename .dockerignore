@@ -1,0 +1,11 @@
+.env*
+.git
+.next
+node_modules
+data
+public/uploads
+.agent*
+.claude
+.cursor
+.windsurf
+*.zip

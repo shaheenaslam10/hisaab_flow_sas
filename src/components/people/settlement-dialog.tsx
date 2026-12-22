@@ -56,6 +56,7 @@ export function SettlementDialog({
   );
   const [settledSlip, setSettledSlip] = React.useState<{
     partyName: string;
+    partyPhone: string | null;
     agreementTitle: string;
     approvedLogsTotal: string;
     kharchaDeducted: string;
@@ -191,6 +192,7 @@ export function SettlementDialog({
       if (preview && payload.data) {
         setSettledSlip({
           partyName: preview.agreement.partyName,
+          partyPhone: preview.agreement.partyPhone,
           agreementTitle: preview.agreement.title,
           approvedLogsTotal: payload.data.approvedLogsTotal,
           kharchaDeducted: payload.data.kharchaDeducted,
@@ -285,7 +287,7 @@ export function SettlementDialog({
               return (
                 <div className="flex flex-wrap items-center gap-2">
                   <a
-                    href={buildWhatsAppUrl(null, slipText)}
+                    href={buildWhatsAppUrl(settledSlip.partyPhone, slipText)}
                     target="_blank"
                     rel="noreferrer"
                     className="bento-pill bento-press inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-mint px-4 text-xs font-extrabold text-[#141413]"

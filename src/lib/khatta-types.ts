@@ -61,6 +61,14 @@ export interface ReportCategoryBreakdownItem {
   txCount: number;
 }
 
+export interface MemberSpendingItem {
+  userId: string;
+  userName: string;
+  totalSpent: string;
+  txCount: number;
+  sharePct: number;
+}
+
 export interface WorkspaceReportSummaryDTO {
   from: string | null;
   to: string | null;
@@ -75,6 +83,7 @@ export interface WorkspaceReportSummaryDTO {
   unitsTotalCost: string | null;
   unitsNetProfit: string | null;
   categoryBreakdown: ReportCategoryBreakdownItem[];
+  memberSpending: MemberSpendingItem[];
   walletSnapshot: Array<{
     id: string;
     name: string;

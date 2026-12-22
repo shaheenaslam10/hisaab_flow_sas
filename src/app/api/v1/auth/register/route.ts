@@ -11,10 +11,17 @@ import {
 } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
+  applyTemplateCategoriesToWorkspace,
+  parseTemplateCategoriesJson,
   seedDefaultCategories,
   seedStarterWallet,
 } from "@/lib/template-seeds";
+import { parseEnabledModules } from "@/lib/workspace-modules";
 import { getUserWorkspaces } from "@/lib/workspace-queries";
+
+const WORKSPACE_TEMPLATE_ENUMS = new Set<string>(
+  Object.values(WorkspaceTemplate)
+);
 
 const registerSchema = z
   .object({
@@ -32,6 +39,7 @@ const registerSchema = z
     workspaceName: z.string().trim().min(2).max(100).optional(),
     workspaceType: z.nativeEnum(WorkspaceType).optional(),
     template: z.nativeEnum(WorkspaceTemplate).optional(),
+    templateCode: z.string().trim().min(2).max(40).optional(),
   })
   .refine((data) => Boolean(data.email || data.phone), {
     message: "Provide either an email address or a phone number",
@@ -84,12 +92,31 @@ export async function POST(req: Request) {
       );
     }
 
-    const template = input.template ?? "FURNITURE_SHOP";
+    const requestedCode = (
+      input.templateCode ??
+      input.template ??
+      "FURNITURE_SHOP"
+    ).toUpperCase();
+
+    const dbTemplate = await db.industryTemplate.findFirst({
+      where: { code: requestedCode, isActive: true },
+    });
+
+    const template: WorkspaceTemplate = WORKSPACE_TEMPLATE_ENUMS.has(
+      requestedCode
+    )
+      ? (requestedCode as WorkspaceTemplate)
+      : "CUSTOM";
     const defaults = defaultWorkspaceForTemplate(template);
-    const workspaceName = input.workspaceName ?? defaults.name;
-    const workspaceType = input.workspaceType ?? defaults.type;
+    const workspaceName =
+      input.workspaceName ?? (dbTemplate ? dbTemplate.name : defaults.name);
+    const workspaceType =
+      input.workspaceType ??
+      (dbTemplate ? dbTemplate.defaultWorkspaceType : defaults.type);
     const tenantName = input.tenantName ?? `${input.name}'s Organization`;
     const passwordHash = await hashPassword(input.password);
+
+    const initialModules = parseEnabledModules(dbTemplate?.defaultModules);
 
     const created = await db.$transaction(async (tx) => {
       const user = await tx.user.create({
@@ -104,7 +131,6 @@ export async function POST(req: Request) {
           name: true,
           email: true,
           phone: true,
-          isSuperAdmin: true,
           isActive: true,
           createdAt: true,
         },
@@ -124,6 +150,7 @@ export async function POST(req: Request) {
           type: workspaceType,
           template,
           currency: "PKR",
+          ...(initialModules ? { enabledModules: initialModules } : {}),
         },
       });
 
@@ -136,7 +163,18 @@ export async function POST(req: Request) {
         },
       });
 
-      await seedDefaultCategories(workspace.id, workspace.template, tx);
+      const customCategories = dbTemplate
+        ? parseTemplateCategoriesJson(dbTemplate.defaultCategories)
+        : [];
+      if (customCategories.length > 0) {
+        await applyTemplateCategoriesToWorkspace(
+          workspace.id,
+          customCategories,
+          tx
+        );
+      } else {
+        await seedDefaultCategories(workspace.id, workspace.template, tx);
+      }
       await seedStarterWallet(workspace.id, user.id, workspace.template, tx);
 
       await writeAuditLog(

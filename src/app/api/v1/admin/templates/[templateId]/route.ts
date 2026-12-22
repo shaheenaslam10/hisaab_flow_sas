@@ -1,10 +1,21 @@
 import { z } from "zod";
 import { CategoryKind, WorkspaceType } from "@/generated/prisma/client";
 import { ApiError, apiSuccess, handleApiError } from "@/lib/api";
-import { writeAuditLog } from "@/lib/audit";
+import { writePlatformAudit } from "@/lib/platform-auth";
 import { db } from "@/lib/db";
 import { requireSuperAdmin } from "@/lib/super-admin";
 import { parseTemplateCategoriesJson } from "@/lib/template-seeds";
+import { parseEnabledModules } from "@/lib/workspace-modules";
+
+const modulesSchema = z
+  .object({
+    units: z.boolean(),
+    agreements: z.boolean(),
+    schedules: z.boolean(),
+    assets: z.boolean(),
+  })
+  .nullable()
+  .optional();
 
 const templateCategorySchema = z.object({
   name: z.string().trim().min(2).max(60),
@@ -20,6 +31,7 @@ const updateTemplateSchema = z
     icon: z.string().trim().min(1).max(40).optional(),
     defaultWorkspaceType: z.nativeEnum(WorkspaceType).optional(),
     defaultCategories: z.array(templateCategorySchema).min(1).max(25).optional(),
+    defaultModules: modulesSchema,
     isActive: z.boolean().optional(),
   })
   .refine(
@@ -29,6 +41,7 @@ const updateTemplateSchema = z
       d.icon !== undefined ||
       d.defaultWorkspaceType !== undefined ||
       d.defaultCategories !== undefined ||
+      d.defaultModules !== undefined ||
       d.isActive !== undefined,
     { message: "Provide at least one template field to update" }
   );
@@ -52,11 +65,6 @@ export async function PATCH(
       throw new ApiError(404, "TEMPLATE_NOT_FOUND", "Industry template not found");
     }
 
-    const platformTenant = await db.tenant.findFirst({
-      where: { deletedAt: null },
-      orderBy: { createdAt: "asc" },
-      select: { id: true },
-    });
 
     const updated = await db.$transaction(async (tx) => {
       const row = await tx.industryTemplate.update({
@@ -73,28 +81,32 @@ export async function PATCH(
           ...(input.defaultCategories !== undefined
             ? { defaultCategories: input.defaultCategories }
             : {}),
+          ...(input.defaultModules !== undefined
+            ? {
+                defaultModules:
+                  input.defaultModules === null
+                    ? undefined
+                    : input.defaultModules,
+              }
+            : {}),
           ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
         },
       });
 
-      if (platformTenant) {
-        await writeAuditLog(
-          {
-            tenantId: platformTenant.id,
-            workspaceId: null,
-            actorUserId: user.id,
-            action: "ADMIN_TEMPLATE_UPDATED",
-            entityType: "IndustryTemplate",
-            entityId: row.id,
-            metadata: {
-              code: row.code,
-              name: row.name,
-              isActive: row.isActive,
-            },
+      await writePlatformAudit(
+        {
+          adminId: user.id,
+          action: "ADMIN_TEMPLATE_UPDATED",
+          entityType: "IndustryTemplate",
+          entityId: row.id,
+          metadata: {
+            code: row.code,
+            name: row.name,
+            isActive: row.isActive,
           },
-          tx
-        );
-      }
+        },
+        tx
+      );
 
       return row;
     });
@@ -107,6 +119,7 @@ export async function PATCH(
       icon: updated.icon,
       defaultWorkspaceType: updated.defaultWorkspaceType,
       defaultCategories: parseTemplateCategoriesJson(updated.defaultCategories),
+      defaultModules: parseEnabledModules(updated.defaultModules),
       isActive: updated.isActive,
       updatedAt: updated.updatedAt.toISOString(),
     });

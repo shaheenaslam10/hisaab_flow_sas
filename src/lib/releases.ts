@@ -51,8 +51,8 @@ function getLatestMetaPath(): string {
 }
 
 export function sanitizeVersionLabel(raw: string): string {
-  const cleaned = raw.trim().replace(/[^a-zA-Z0-9._-]/g, "");
-  if (cleaned.length < 1 || cleaned.length > 32) {
+  const cleaned = raw.trim();
+  if (!/^\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(cleaned)) {
     throw new ApiError(
       400,
       "INVALID_VERSION",

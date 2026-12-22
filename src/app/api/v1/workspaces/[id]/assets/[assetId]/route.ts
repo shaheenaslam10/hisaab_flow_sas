@@ -22,7 +22,6 @@ export async function GET(
     const detail = await getAssetDetail(workspaceId, assetId);
     return apiSuccess(detail, {
       canManageAssets:
-        access.isSuperAdmin ||
         (!access.isCustodianScoped && !access.isContributorScoped),
     });
   } catch (error) {

@@ -1,10 +1,21 @@
 import { z } from "zod";
 import { CategoryKind, WorkspaceType } from "@/generated/prisma/client";
 import { ApiError, apiSuccess, handleApiError } from "@/lib/api";
-import { writeAuditLog } from "@/lib/audit";
+import { writePlatformAudit } from "@/lib/platform-auth";
 import { db } from "@/lib/db";
 import { listIndustryTemplates, requireSuperAdmin } from "@/lib/super-admin";
 import { parseTemplateCategoriesJson } from "@/lib/template-seeds";
+import { parseEnabledModules } from "@/lib/workspace-modules";
+
+const modulesSchema = z
+  .object({
+    units: z.boolean(),
+    agreements: z.boolean(),
+    schedules: z.boolean(),
+    assets: z.boolean(),
+  })
+  .nullable()
+  .optional();
 
 const templateCategorySchema = z.object({
   name: z.string().trim().min(2).max(60),
@@ -25,6 +36,7 @@ const createTemplateSchema = z.object({
   icon: z.string().trim().min(1).max(40).default("layers"),
   defaultWorkspaceType: z.nativeEnum(WorkspaceType).default("BUSINESS"),
   defaultCategories: z.array(templateCategorySchema).min(1).max(25),
+  defaultModules: modulesSchema,
   isActive: z.boolean().optional(),
 });
 
@@ -57,11 +69,6 @@ export async function POST(req: Request) {
       );
     }
 
-    const platformTenant = await db.tenant.findFirst({
-      where: { deletedAt: null },
-      orderBy: { createdAt: "asc" },
-      select: { id: true },
-    });
 
     const created = await db.$transaction(async (tx) => {
       const row = await tx.industryTemplate.create({
@@ -72,28 +79,27 @@ export async function POST(req: Request) {
           icon: input.icon,
           defaultWorkspaceType: input.defaultWorkspaceType,
           defaultCategories: input.defaultCategories,
+          ...(input.defaultModules !== undefined && input.defaultModules !== null
+            ? { defaultModules: input.defaultModules }
+            : {}),
           isActive: input.isActive ?? true,
         },
       });
 
-      if (platformTenant) {
-        await writeAuditLog(
-          {
-            tenantId: platformTenant.id,
-            workspaceId: null,
-            actorUserId: user.id,
-            action: "ADMIN_TEMPLATE_CREATED",
-            entityType: "IndustryTemplate",
-            entityId: row.id,
-            metadata: {
-              code: row.code,
-              name: row.name,
-              categoryCount: input.defaultCategories.length,
-            },
+      await writePlatformAudit(
+        {
+          adminId: user.id,
+          action: "ADMIN_TEMPLATE_CREATED",
+          entityType: "IndustryTemplate",
+          entityId: row.id,
+          metadata: {
+            code: row.code,
+            name: row.name,
+            categoryCount: input.defaultCategories.length,
           },
-          tx
-        );
-      }
+        },
+        tx
+      );
 
       return row;
     });
@@ -107,6 +113,7 @@ export async function POST(req: Request) {
         icon: created.icon,
         defaultWorkspaceType: created.defaultWorkspaceType,
         defaultCategories: parseTemplateCategoriesJson(created.defaultCategories),
+        defaultModules: parseEnabledModules(created.defaultModules),
         isActive: created.isActive,
         updatedAt: created.updatedAt.toISOString(),
       },

@@ -152,13 +152,11 @@ export async function executeCrossWorkspaceTransfer(
     : `Transfer from ${fromAccess.workspace.name}`;
   const cleanNotes = input.notes?.trim() || null;
 
-  const sortedLockKey = [input.fromWorkspaceId, input.toWorkspaceId]
-    .sort()
-    .join(":");
-  const lockKey = `xws:${sortedLockKey}`;
-
   const result = await db.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+    // Lock both workspaces in the same order for transfers in either direction.
+    for (const workspaceId of [input.fromWorkspaceId, input.toWorkspaceId].sort()) {
+      await tx.$queryRaw`SELECT id FROM Workspace WHERE id = ${workspaceId} FOR UPDATE`;
+    }
 
     const fromTx = await tx.transaction.create({
       data: {

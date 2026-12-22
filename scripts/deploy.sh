@@ -12,9 +12,9 @@ git pull --ff-only
 
 if [ "$DEPLOY_MODE" = "docker" ]; then
   echo "==> [2/5] Building & restarting Docker Compose stack..."
-  docker compose -f docker-compose.prod.yml up -d --build
+  docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
   echo "==> [3/5] Applying Prisma migrations inside container..."
-  docker compose -f docker-compose.prod.yml exec -T app npx prisma migrate deploy
+  docker compose --env-file .env.production -f docker-compose.prod.yml exec -T app npx prisma migrate deploy
   echo "==> Deployment complete (Docker mode)!"
   exit 0
 fi

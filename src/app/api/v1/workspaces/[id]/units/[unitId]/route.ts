@@ -75,7 +75,6 @@ export async function GET(
       {
         canViewProfit: access.canViewProfit,
         canWriteUnits:
-          access.isSuperAdmin ||
           (!access.isCustodianScoped && !access.isContributorScoped),
       }
     );
