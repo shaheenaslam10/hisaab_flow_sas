@@ -927,6 +927,13 @@ function QuickAddPanel({
               type="button"
               onClick={() => {
                 setStepAction(null);
+                setCrossWorkspaceMode(false);
+                setTotalAmount("");
+                setTitle("");
+                setNotes("");
+                setPartyId("");
+                setCategoryId("");
+                setSmartFilledBadge(null);
                 setErrorMsg(null);
                 setSuccessMsg(null);
               }}

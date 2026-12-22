@@ -59,14 +59,11 @@ Follow strict anti-slop product design rules—NEVER produce generic purple-grad
   - **Plain-Language Microcopy:** Active, human verbs ("Give Kharcha", "Log Sale", "Mark Settled")—never robotic labels ("Submit Form", "Execute Ledger Mutation"). No emoji used as UI icons (use Lucide SVGs). Support RTL-ready CSS logical properties (`ms-`, `me-`, `ps-`, `pe-`) for future Urdu mode.
   - **Tactile Micro-Interactions:** Subtle spring press feedback (`active:translate-y-[1px]`) and skeleton loaders—never layout-shifting jumps (`CLS < 0.1`).
 
-## 6. Build Roadmap (Execute Strictly One Sprint at a Time)
-- **Sprint 0:** Repo scaffold, Design System tokens, Bento UI shell, Workspace switcher, Prisma setup, Health check.
-- **Sprint 1:** Auth + Tenants + Workspaces + Hierarchical RBAC + Audit Log helper.
-- **Sprint 2:** Custodian Wallets + Double-Entry Transactions + Split Payments + Live "Who Owes Whom" Dashboard.
-- **Sprint 3:** Cost-Accumulating Units (Inventory, Layered Costs, Photos, Pass-Through Bookings, Credit Suppliers).
-- **Sprint 4:** Agreements (Partnerships, 3 Worker Modes + Kharcha, Fleet Drivers) + Pending Approval Queue + Settlements.
-- **Sprint 5:** Home & Assets (Flexible Recurring Schedules, Pagri/Lease/Maintenance, Smart Reminder Engine, AI Photo/Voice Drafts).
-- **Sprint 6:** Capacitor Android Packaging + Offline Queue + SaaS Super Admin Panel & Industry Templates.
+## 6. Build Roadmap (Completed Sprints 0–12)
+- **Sprint 0–2:** Neo-Bento UI shell, Auth/Tenants/Workspaces/RBAC/Audit logs, Custodian Wallets, Double-Entry Split Ledger, Who Owes Whom.
+- **Sprint 3–5:** Cost-Accumulating Units (layered costs, photos, pass-through, raw materials), Agreements (3 worker modes, fleet, partnerships, settlements), Flexible Recurring Schedules, Pagri/Assets, Smart Nudges, AI Smart Fill.
+- **Sprint 6–8:** SaaS `/admin` Console, Dynamic Industry Templates, Offline Sync Queue, Capacitor Android, Party Khatta + WhatsApp/PDF Slips, Cross-Workspace Transfers, Monthly P&L & CSV Export, Full English + Urdu RTL, R2/S3 storage, QR Unit Tags, Morning Digest.
+- **Sprint 9–12:** Public Landing + `/download` + APK Release Hosting, All Spaces Overview + Adaptive Workspace Modules, Multi-Item Branded Invoices + Proportional Bulk COGS + Monthly Budgets + 1-Tap Invite Links + Plan Limits + Full Backup, Custodian Pending Cash Handoff & Supplier Payout Requests, Urdu Smart Nudges & Multi-Industry Playbook (`docs/MULTI_INDUSTRY_PLAYBOOK.md`).
 
 ## 7. Multi-Agent Low-Token Handoff Protocol
 1. Never scan the whole repo blindly. Read `docs/AGENT_CONTEXT.md`, `docs/DB_SCHEMA.md`, and `docs/CURRENT_SPRINT.md` first.

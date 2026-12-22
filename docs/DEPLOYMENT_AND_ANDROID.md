@@ -88,6 +88,31 @@ On the converted Windows workstation, run `powershell -ExecutionPolicy Bypass -F
 3. From a private server directory with the source, dependencies and DATABASE_URL, run `npx prisma generate` and `npx prisma migrate deploy` before deploying schema changes. Only on a fresh database supply ADMIN_EMAIL, ADMIN_NAME and ADMIN_PASSWORD to `npm run db:seed:prod`. The seed provisions a platform administrator without creating a client account. Repeating the seed preserves the platform password. Use at least 14 characters. Sign in at /admin/login and use /register for a separate client identity. Never use the demo seed here.
 4. Deploy the source archive with build script `build:hostinger` (Webpack). Check HTTPS login and templates after each release. The archive excludes local credentials, uploads and database contents.
 
+#### Safe Hostinger Staging Safeguard (Next.js Dynamic `[id]` / `[token]` Routes)
+> **Windows PowerShell Pitfall:** Never stage files with `Copy-Item -Path` or `Test-Path -Path` — PowerShell interprets square brackets in Next.js dynamic routes (`[id]`, `[token]`, `[unitId]`, `[filename]`) as wildcard character classes and **silently skips every dynamic API route**, causing live `404` errors on `/api/v1/workspaces/[id]/*`.
+
+Always stage Hostinger uploads using **`git archive`** (recommended, immune to shell wildcard expansion and automatically excludes untracked `.env`, `/data/`, and local caches) OR PowerShell's **`-LiteralPath`**:
+
+```powershell
+# Recommended: pack only clean tracked files via git archive, then extract to a temp staging folder
+$stage = Join-Path $env:TEMP "hisaabflow-hostinger-stage"
+if (Test-Path -LiteralPath $stage) { Remove-Item -Recurse -Force -LiteralPath $stage }
+New-Item -ItemType Directory -Path $stage | Out-Null
+git archive --format=tar HEAD `
+  ":!android" ":!capacitor-web" ":!.agent" ":!.agents" ":!.cursor" ":!.claude" ":!.windsurf" |
+  tar -xf - -C $stage
+
+# Sanity check: verify dynamic [id] routes are present before uploading
+if (-not (Test-Path -LiteralPath (Join-Path $stage "src\app\api\v1\workspaces\[id]\parties\route.ts"))) {
+  throw "Dynamic [id] routes missing from staging folder — aborting deploy!"
+}
+
+hostinger up $stage --domain hisab.creamcloud.org --source upload --type nodejs --app-type next --node-version 22 --build-script build:hostinger --yes --no-input
+Remove-Item -Recurse -Force -LiteralPath $stage
+```
+
+*(If copying individual files in PowerShell instead of `git archive`, always pass **`-LiteralPath`** to both `Test-Path` and `Copy-Item`.)*
+
 ### Hosting & Distributing Your Signed Android APK
 - After building `app-release.apk` in Android Studio, sign in to `/admin/login` as Super Admin -> **Android APK Release** card -> enter version (e.g. `1.0.0`) & release notes -> upload the `.apk`.
 - Share `https://app.yourdomain.com/download` with shop staff, family members, and workers for 1-tap APK download & install!

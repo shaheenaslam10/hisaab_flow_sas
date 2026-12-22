@@ -737,7 +737,8 @@ export function LedgerView() {
                       </div>
 
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {formatShortDate(tx.occurredAt)} {t("ledger.byPrefix")}{" "}
+                        {formatShortDate(tx.occurredAt, locale)}{" "}
+                        {t("ledger.byPrefix")}{" "}
                         {tx.createdByName}
                         {tx.partyName
                           ? ` — ${t("ledger.partyPrefix")} ${tx.partyName}`

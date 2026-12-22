@@ -16,6 +16,7 @@ import {
   getContributorSummary,
   WORK_LOG_INCLUDE,
 } from "@/lib/agreements";
+import { normalizeLocale } from "@/lib/i18n";
 import { getWorkspaceSmartNudges } from "@/lib/nudges";
 import { requireWorkspaceRole } from "@/lib/rbac";
 import { getWorkspaceInventorySignals } from "@/lib/units";
@@ -31,6 +32,9 @@ export async function GET(
     const { id: workspaceId } = await context.params;
     const access = await requireWorkspaceRole(user.id, workspaceId, "workspace:read");
     const viewerScope = viewerScopeFromAccess(access);
+    const locale = normalizeLocale(
+      new URL(req.url).searchParams.get("locale") ?? user.preferredLocale
+    );
 
     const scopedWhere = await buildScopedTransactionWhere(
       workspaceId,
@@ -88,7 +92,7 @@ export async function GET(
       access.isContributorScoped || access.memberRole === "CONTRIBUTOR"
         ? getContributorSummary(workspaceId, user.id)
         : Promise.resolve(null),
-      getWorkspaceSmartNudges(access),
+      getWorkspaceSmartNudges(access, locale),
     ]);
 
     const pendingWorkLogs = await attachPhotosToWorkLogs(

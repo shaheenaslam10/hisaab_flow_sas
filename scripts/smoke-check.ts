@@ -28,6 +28,7 @@ async function runSmokeChecks() {
     { unitCodePrefixForWorkspace, calculateProportionalBulkCogs },
     { calculateInvoiceTotals },
     { checkPlanLimit },
+    { formatBudgetNudgeCopy },
   ] = await Promise.all([
     import("../src/generated/prisma/client"),
     import("../src/lib/rbac"),
@@ -45,6 +46,7 @@ async function runSmokeChecks() {
     import("../src/lib/units"),
     import("../src/lib/invoices"),
     import("../src/lib/plan-limits"),
+    import("../src/lib/nudges"),
   ]);
 
   let passed = 0;
@@ -581,6 +583,28 @@ async function runSmokeChecks() {
     assert.ok(text.includes("Bilal Mart"));
     assert.ok(text.includes("Discount: -Rs. 1,000"));
     assert.ok(text.includes("Balance Due (Baqaya): Rs. 4,000"));
+  });
+
+  // 12. Sprint 12: Urdu Localized Smart Nudge Copy
+  check("formatBudgetNudgeCopy produces accurate EN and UR alert strings", () => {
+    const en = formatBudgetNudgeCopy("en", {
+      categoryName: "Monthly Rashan",
+      status: "WARNING",
+      pctUsed: 88,
+      actualSpent: "35000.00",
+      monthlyLimit: "40000.00",
+    });
+    const ur = formatBudgetNudgeCopy("ur", {
+      categoryName: "Monthly Rashan",
+      status: "EXCEEDED",
+      pctUsed: 105,
+      actualSpent: "42000.00",
+      monthlyLimit: "40000.00",
+    });
+    assert.ok(en.title.includes("88%"));
+    assert.ok(en.subtitle.includes("35,000"));
+    assert.ok(ur.title.includes("تجاوز"));
+    assert.ok(ur.subtitle.includes("42,000"));
   });
 
   console.log(`\nAll ${passed} smoke checks passed cleanly!`);

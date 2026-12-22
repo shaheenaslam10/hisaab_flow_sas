@@ -12,6 +12,6 @@ if (!(Get-NetTCPConnection -LocalPort 33316 -State Listen -ErrorAction SilentlyC
 }
 Push-Location (Split-Path $PSScriptRoot -Parent)
 try {
-  node -r dotenv/config -e "require('mariadb').createConnection(process.env.DATABASE_URL.replace('mysql:', 'mariadb:')).then(async c=>{await c.query('SELECT 1 FROM User LIMIT 1');await c.end();console.log('MySQL ready')})"
+  node -r dotenv/config -e "const u=new URL(process.env.DATABASE_URL.replace('mysql:','mariadb:'));u.searchParams.set('allowPublicKeyRetrieval','true');require('mariadb').createConnection(u.toString()).then(async c=>{await c.query('SELECT 1 FROM User LIMIT 1');await c.end();console.log('MySQL ready')})"
   if ($LASTEXITCODE) { throw "Database check failed" }
 } finally { Pop-Location }

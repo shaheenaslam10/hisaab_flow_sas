@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { useWorkspace } from "@/components/shell/workspace-context";
 import { useLanguage } from "@/components/shell/language-context";
+import { getSpaceGroup } from "@/lib/workspace-modules";
 import type { CategoryBudgetItemDTO } from "@/lib/budgets";
 import { formatPKR, type CategoryItem } from "@/lib/ledger-types";
 
@@ -166,7 +167,9 @@ export function MonthlyBudgetsSection({
         <div className="h-20 animate-pulse rounded-xl bg-secondary" />
       ) : visibleBudgets.length === 0 ? (
         <p className="rounded-xl border border-dashed border-border/40 bg-secondary/35 p-4 text-xs font-medium text-muted-foreground">
-          {t("budget.empty")}
+          {getSpaceGroup(activeWorkspace.type) === "BUSINESS"
+            ? t("budget.emptyBusiness")
+            : t("budget.empty")}
         </p>
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

@@ -17,6 +17,7 @@ import {
   ReceiptText,
   ShieldAlert,
   Split,
+  Store,
   Sunrise,
   TrendingUp,
   Wallet,
@@ -33,6 +34,10 @@ import {
 import { getWorkspaceUiProfile } from "@/lib/workspace-modules";
 import { AddWalletDialog } from "@/components/dashboard/add-wallet-dialog";
 import { ContributorPortal } from "@/components/dashboard/contributor-portal";
+import {
+  CustodianRequestDialog,
+  type CustodianRequestMode,
+} from "@/components/dashboard/custodian-request-dialog";
 import { MorningDigestDialog } from "@/components/dashboard/morning-digest-dialog";
 import { MonthlyBudgetsSection } from "@/components/plan/monthly-budgets-section";
 import { InvoiceBuilderSheet } from "@/components/units/invoice-builder-sheet";
@@ -62,6 +67,9 @@ export function BentoDashboard() {
   const [reviewingLogId, setReviewingLogId] = React.useState<string | null>(null);
   const [busyNudgeId, setBusyNudgeId] = React.useState<string | null>(null);
   const [walletDialogOpen, setWalletDialogOpen] = React.useState(false);
+  const [custodianReqOpen, setCustodianReqOpen] = React.useState(false);
+  const [custodianReqMode, setCustodianReqMode] =
+    React.useState<CustodianRequestMode>("CASH_HANDOFF");
   const [khattaPartyId, setKhattaPartyId] = React.useState<string | null>(null);
   const [digestOpen, setDigestOpen] = React.useState(false);
   const [invoiceBuilderOpen, setInvoiceBuilderOpen] = React.useState(false);
@@ -69,13 +77,13 @@ export function BentoDashboard() {
     React.useState<SalesInvoiceDTO | null>(null);
 
   const workspaceId = activeWorkspace?.id ?? null;
-  const fetchKey = workspaceId ? `${workspaceId}:${dataRevision}` : null;
+  const fetchKey = workspaceId ? `${workspaceId}:${dataRevision}:${locale}` : null;
 
   React.useEffect(() => {
     if (!workspaceId || !fetchKey) return;
     let cancelled = false;
 
-    fetch(`/api/v1/workspaces/${workspaceId}/summary`, {
+    fetch(`/api/v1/workspaces/${workspaceId}/summary?locale=${locale}`, {
       method: "GET",
       credentials: "include",
       cache: "no-store",
@@ -104,7 +112,7 @@ export function BentoDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, fetchKey]);
+  }, [workspaceId, fetchKey, locale]);
 
   const loading = Boolean(fetchKey) && loadedKey !== fetchKey && !summary;
 
@@ -358,33 +366,69 @@ export function BentoDashboard() {
                 {summary.custodianFocus.wallets.map((w) => w.name).join(", ")})
               </p>
               <p className="tabular-nums mt-0.5 text-sm font-semibold text-foreground">
-                {custodianNetNum < 0
-                  ? `${activeWorkspace.name} owes you ${formatPKR(Math.abs(custodianNetNum))}`
-                  : custodianNetNum > 0
-                    ? `You currently hold ${formatPKR(custodianNetNum)} for ${activeWorkspace.name}`
-                    : "Your custodian account is fully settled (Rs. 0)"}
+                {custodianNetNum < 0 ? (
+                  <>
+                    {activeWorkspace.name} {t("custReq.owesYou")}{" "}
+                    <span dir="ltr">{formatPKR(Math.abs(custodianNetNum))}</span>
+                  </>
+                ) : custodianNetNum > 0 ? (
+                  <>
+                    {t("custReq.youHold")}{" "}
+                    <span dir="ltr">{formatPKR(custodianNetNum)}</span>{" "}
+                    {t("custReq.forWorkspace")} {activeWorkspace.name}
+                  </>
+                ) : (
+                  t("custReq.settled")
+                )}
               </p>
             </div>
           </div>
 
-          {custodianNetNum !== 0 ? (
-            <button
-              type="button"
-              onClick={() =>
-                openQuickAdd({
-                  action: "transfer-cash",
-                  walletId: summary.custodianFocus!.wallets[0]?.id,
-                  amount: Math.abs(custodianNetNum).toFixed(2),
-                  title: `Settle ${summary.custodianFocus!.wallets[0]?.name ?? "Custodian"}`,
-                  isCustodianSettlement: custodianNetNum < 0,
-                })
-              }
-              className="bento-pill bento-press inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#141413] px-4 text-xs font-bold text-[#FAF8F4]"
-            >
-              <ArrowLeftRight className="size-4" />
-              <span>{t("dash.settleNow")}</span>
-            </button>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            {summary.permissions.isCustodianScoped ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustodianReqMode("CASH_HANDOFF");
+                    setCustodianReqOpen(true);
+                  }}
+                  className="bento-pill bento-press inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-cobalt px-3.5 text-xs font-bold text-white hover:bg-cobalt/90"
+                >
+                  <ArrowLeftRight className="size-4" />
+                  <span>{t("custReq.handoffBtn")}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustodianReqMode("SUPPLIER_PAYOUT");
+                    setCustodianReqOpen(true);
+                  }}
+                  className="bento-pill bento-press inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-card px-3.5 text-xs font-bold text-foreground hover:bg-secondary"
+                >
+                  <Store className="size-4 text-cobalt" />
+                  <span>{t("custReq.supplierBtn")}</span>
+                </button>
+              </>
+            ) : custodianNetNum !== 0 ? (
+              <button
+                type="button"
+                onClick={() =>
+                  openQuickAdd({
+                    action: "transfer-cash",
+                    walletId: summary.custodianFocus!.wallets[0]?.id,
+                    amount: Math.abs(custodianNetNum).toFixed(2),
+                    title: `Settle ${summary.custodianFocus!.wallets[0]?.name ?? "Custodian"}`,
+                    isCustodianSettlement: custodianNetNum < 0,
+                  })
+                }
+                className="bento-pill bento-press inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#141413] px-4 text-xs font-bold text-[#FAF8F4]"
+              >
+                <ArrowLeftRight className="size-4" />
+                <span>{t("dash.settleNow")}</span>
+              </button>
+            ) : null}
+          </div>
         </section>
       ) : null}
 
@@ -941,7 +985,7 @@ export function BentoDashboard() {
                           </p>
                           <p className="mt-0.5 text-xs text-muted-foreground">
                             {t("dash.submittedBy")} {tx.createdByName} (
-                            {formatShortDate(tx.occurredAt)})
+                            {formatShortDate(tx.occurredAt, locale)})
                           </p>
                         </div>
                         <span
@@ -1060,7 +1104,7 @@ export function BentoDashboard() {
                         <p className="mt-0.5 truncate text-xs text-muted-foreground">
                           {getTxKindLabel(locale, tx.kind)}
                           {tx.partyName ? ` — ${tx.partyName}` : ""} (
-                          {formatShortDate(tx.occurredAt)})
+                          {formatShortDate(tx.occurredAt, locale)})
                         </p>
                       </div>
 
@@ -1112,6 +1156,15 @@ export function BentoDashboard() {
         open={digestOpen}
         onOpenChange={setDigestOpen}
         workspaceId={activeWorkspace.id}
+      />
+
+      <CustodianRequestDialog
+        open={custodianReqOpen}
+        initialMode={custodianReqMode}
+        workspaceId={activeWorkspace.id}
+        workspaceName={activeWorkspace.name}
+        onOpenChange={setCustodianReqOpen}
+        onSubmitted={bumpDataRevision}
       />
     </div>
   );

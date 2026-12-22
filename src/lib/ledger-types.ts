@@ -210,10 +210,13 @@ export function formatPKR(value: string | number): string {
   return num < 0 ? `-Rs. ${formatted}` : `Rs. ${formatted}`;
 }
 
-export function formatShortDate(iso: string): string {
+export function formatShortDate(
+  iso: string,
+  locale: "en" | "ur" = "en"
+): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat(locale === "ur" ? "ur-PK" : "en-US", {
     month: "short",
     day: "numeric",
     hour: "numeric",
