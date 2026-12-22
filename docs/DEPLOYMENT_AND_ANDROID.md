@@ -94,13 +94,16 @@ On the converted Windows workstation, run `powershell -ExecutionPolicy Bypass -F
 Always stage Hostinger uploads using **`git archive`** (recommended, immune to shell wildcard expansion and automatically excludes untracked `.env`, `/data/`, and local caches) OR PowerShell's **`-LiteralPath`**:
 
 ```powershell
-# Recommended: pack only clean tracked files via git archive, then extract to a temp staging folder
+# Recommended: pack only clean tracked files via git archive --output (avoids PowerShell 5.1 binary pipe corruption)
 $stage = Join-Path $env:TEMP "hisaabflow-hostinger-stage"
+$tarFile = Join-Path $env:TEMP "hisaabflow-hostinger.tar"
 if (Test-Path -LiteralPath $stage) { Remove-Item -Recurse -Force -LiteralPath $stage }
+if (Test-Path -LiteralPath $tarFile) { Remove-Item -Force -LiteralPath $tarFile }
 New-Item -ItemType Directory -Path $stage | Out-Null
-git archive --format=tar HEAD `
-  ":!android" ":!capacitor-web" ":!.agent" ":!.agents" ":!.cursor" ":!.claude" ":!.windsurf" |
-  tar -xf - -C $stage
+git archive --format=tar --output=$tarFile HEAD `
+  ":!android" ":!capacitor-web" ":!.agent" ":!.agents" ":!.cursor" ":!.claude" ":!.windsurf"
+tar -xf $tarFile -C $stage
+Remove-Item -Force -LiteralPath $tarFile
 
 # Sanity check: verify dynamic [id] routes are present before uploading
 if (-not (Test-Path -LiteralPath (Join-Path $stage "src\app\api\v1\workspaces\[id]\parties\route.ts"))) {
