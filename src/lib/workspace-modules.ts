@@ -94,11 +94,44 @@ export function getSpaceGroup(type: WorkspaceType): SpaceGroup {
   return type === "HOME" || type === "PERSONAL" ? "LIFE" : "BUSINESS";
 }
 
+const BUSINESS_BUILTIN_TEMPLATES = new Set<WorkspaceTemplate>([
+  "FURNITURE_SHOP",
+  "WORKSHOP_FLEET",
+  "RETAIL_GENERAL",
+]);
+
+/**
+ * Prevent accidental type/template mismatches (e.g., BUSINESS paired with
+ * HOME_HOUSEHOLD, or HOME paired with a shop template) while preserving
+ * CUSTOM and admin-created dynamic templates.
+ */
+export function normalizeWorkspaceTemplateForType(
+  type: WorkspaceType,
+  template: WorkspaceTemplate
+): WorkspaceTemplate {
+  const isBusiness = getSpaceGroup(type) === "BUSINESS";
+  if (isBusiness && template === "HOME_HOUSEHOLD") {
+    return type === "GODOWN" ? "WORKSHOP_FLEET" : "RETAIL_GENERAL";
+  }
+  if (type === "HOME" && BUSINESS_BUILTIN_TEMPLATES.has(template)) {
+    return "HOME_HOUSEHOLD";
+  }
+  if (
+    type === "PERSONAL" &&
+    (BUSINESS_BUILTIN_TEMPLATES.has(template) || template === "HOME_HOUSEHOLD")
+  ) {
+    return "CUSTOM";
+  }
+  return template;
+}
+
 export function getWorkspaceAccent(
   type: WorkspaceType,
   template: WorkspaceTemplate
 ): WorkspaceAccentTokens {
-  if (type === "HOME" || template === "HOME_HOUSEHOLD") {
+  const isBusiness = getSpaceGroup(type) === "BUSINESS";
+
+  if (!isBusiness && (type === "HOME" || template === "HOME_HOUSEHOLD")) {
     return {
       badgeBg: "bg-mint",
       badgeText: "text-[#141413]",
@@ -141,9 +174,13 @@ export function getWorkspaceUiProfile(
   const modules = resolveWorkspaceModules(workspace);
   const accent = getWorkspaceAccent(workspace.type, workspace.template);
 
+  // BUSINESS / BRANCH / GODOWN spaces never fall back to HOME_HOUSEHOLD or PERSONAL copy
+  // even when template is misconfigured or units/agreements modules are toggled off.
+  const isBusiness = group === "BUSINESS";
   const isHome =
-    workspace.type === "HOME" || workspace.template === "HOME_HOUSEHOLD";
-  const isPersonal = workspace.type === "PERSONAL";
+    !isBusiness &&
+    (workspace.type === "HOME" || workspace.template === "HOME_HOUSEHOLD");
+  const isPersonal = !isBusiness && workspace.type === "PERSONAL";
 
   const hideGiveKharcha = isHome || isPersonal;
 

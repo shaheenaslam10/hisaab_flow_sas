@@ -11,7 +11,10 @@ import {
   seedDefaultCategories,
   seedStarterWallet,
 } from "@/lib/template-seeds";
-import { parseEnabledModules } from "@/lib/workspace-modules";
+import {
+  normalizeWorkspaceTemplateForType,
+  parseEnabledModules,
+} from "@/lib/workspace-modules";
 import { getUserWorkspaces } from "@/lib/workspace-queries";
 
 const WORKSPACE_TEMPLATE_ENUMS = new Set<string>(
@@ -116,14 +119,22 @@ export async function POST(req: Request) {
     const requestedCode = (
       input.templateCode ?? input.template
     ).toUpperCase();
-    const dbTemplate = await db.industryTemplate.findFirst({
-      where: { code: requestedCode, isActive: true },
-    });
-    const resolvedEnumTemplate: WorkspaceTemplate = WORKSPACE_TEMPLATE_ENUMS.has(
+    const rawEnumTemplate: WorkspaceTemplate = WORKSPACE_TEMPLATE_ENUMS.has(
       requestedCode
     )
       ? (requestedCode as WorkspaceTemplate)
       : "CUSTOM";
+    const resolvedEnumTemplate = normalizeWorkspaceTemplateForType(
+      input.type,
+      rawEnumTemplate
+    );
+    const lookupCode =
+      resolvedEnumTemplate !== rawEnumTemplate
+        ? resolvedEnumTemplate
+        : requestedCode;
+    const dbTemplate = await db.industryTemplate.findFirst({
+      where: { code: lookupCode, isActive: true },
+    });
     const initialModules = parseEnabledModules(dbTemplate?.defaultModules);
 
     const created = await db.$transaction(async (tx) => {

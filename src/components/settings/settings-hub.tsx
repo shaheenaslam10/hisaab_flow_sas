@@ -211,14 +211,18 @@ function WorkspaceModulesCard() {
           return (
             <div
               key={row.key}
-              className="flex items-center justify-between gap-3 rounded-2xl border-[1.5px] border-border/25 bg-secondary/40 px-3.5 py-3"
+              className={`flex items-center justify-between gap-3 rounded-2xl border-[1.5px] px-3.5 py-3 transition-colors ${
+                checked
+                  ? "border-border bg-card shadow-[2px_2px_0px_var(--hf-shadow)]"
+                  : "border-border/30 bg-secondary/45"
+              }`}
             >
               <div className="flex min-w-0 flex-1 items-center gap-3">
                 <span
-                  className={`flex size-10 shrink-0 items-center justify-center rounded-xl border border-border ${
+                  className={`flex size-10 shrink-0 items-center justify-center rounded-xl border-[1.5px] ${
                     checked
-                      ? "bg-mint text-[#141413]"
-                      : "bg-card text-muted-foreground"
+                      ? "border-border bg-mint text-[#141413]"
+                      : "border-border/35 bg-card text-muted-foreground"
                   }`}
                 >
                   <Icon className="size-4" />
@@ -233,26 +237,43 @@ function WorkspaceModulesCard() {
                 </div>
               </div>
 
-              <button
-                type="button"
-                role="switch"
-                aria-checked={checked}
-                aria-label={t(row.titleKey)}
-                disabled={savingKey !== null}
-                onClick={() => void handleToggle(row.key)}
-                className={`relative inline-flex h-8 w-14 shrink-0 cursor-pointer items-center rounded-full border-[1.5px] border-border p-1 transition-colors disabled:opacity-60 ${
-                  checked ? "bg-mint" : "bg-card"
-                }`}
-              >
+              <div className="flex shrink-0 items-center gap-2">
                 <span
-                  className={`block size-5 rounded-full border border-border bg-[#141413] transition-transform ${
+                  aria-hidden="true"
+                  className={`inline-flex min-w-10 items-center justify-center rounded-full border-[1.5px] px-2 py-0.5 font-display text-[11px] font-extrabold tracking-wide ${
                     checked
-                      ? "translate-x-6 rtl:-translate-x-6"
-                      : "translate-x-0"
+                      ? "border-border bg-mint text-[#141413]"
+                      : "border-border/40 bg-secondary text-muted-foreground"
                   }`}
-                />
-                {busy ? <span className="sr-only">{t("modules.saving")}</span> : null}
-              </button>
+                >
+                  {checked ? t("modules.stateOn") : t("modules.stateOff")}
+                </span>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={checked}
+                  aria-label={`${t(row.titleKey)} (${checked ? t("modules.stateOn") : t("modules.stateOff")})`}
+                  disabled={savingKey !== null}
+                  onClick={() => void handleToggle(row.key)}
+                  className={`relative inline-flex h-8 w-14 shrink-0 cursor-pointer items-center rounded-full border-[1.5px] p-1 transition-colors disabled:opacity-60 ${
+                    checked
+                      ? "border-border bg-[#141413] shadow-[2px_2px_0px_var(--hf-mint)] dark:bg-cobalt dark:shadow-[2px_2px_0px_var(--hf-shadow)]"
+                      : "border-border/50 bg-muted-foreground/25"
+                  }`}
+                >
+                  <span
+                    className={`block size-5 rounded-full border-[1.5px] transition-transform ${
+                      checked
+                        ? "translate-x-6 border-[#141413] bg-white rtl:-translate-x-6"
+                        : "translate-x-0 border-border/60 bg-card"
+                    }`}
+                  />
+                  {busy ? (
+                    <span className="sr-only">{t("modules.saving")}</span>
+                  ) : null}
+                </button>
+              </div>
             </div>
           );
         })}
@@ -519,11 +540,17 @@ export function SettingsHub() {
           {t("settings.title")}
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Manage your profile, password security
-          {canViewAudit && activeWorkspace
-            ? `, and immutable audit logs for ${activeWorkspace.name}`
-            : ""}
-          .
+          {canViewAudit && activeWorkspace ? (
+            <>
+              {t("settings.subtitleWithAuditPrefix")}{" "}
+              <bdi className="font-semibold text-foreground">
+                {activeWorkspace.name}
+              </bdi>
+              .
+            </>
+          ) : (
+            t("settings.subtitleBase")
+          )}
         </p>
       </section>
 
@@ -544,7 +571,7 @@ export function SettingsHub() {
           }`}
         >
           <User className="size-4" />
-          <span>My Profile & Password</span>
+          <span>{t("settings.profileTab")}</span>
         </button>
 
         {canViewAudit ? (
@@ -560,7 +587,7 @@ export function SettingsHub() {
             }`}
           >
             <ClipboardList className="size-4" />
-            <span>Workspace Audit Log</span>
+            <span>{t("settings.auditTab")}</span>
           </button>
         ) : null}
       </div>
@@ -745,7 +772,7 @@ export function SettingsHub() {
               disabled={savingProfile}
               className="bento-pill bento-press min-h-11 cursor-pointer rounded-xl bg-cobalt px-6 font-display text-sm font-bold text-white disabled:opacity-50"
             >
-              {savingProfile ? "Saving..." : "Save Changes"}
+              {savingProfile ? t("common.saving") : t("settings.saveChanges")}
             </button>
           </div>
           </form>

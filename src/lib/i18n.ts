@@ -127,6 +127,8 @@ export const EN_DICTIONARY = {
   "modules.savedMsg": "Workspace modules updated — navigation refreshed.",
   "modules.saving": "Saving modules...",
   "modules.saveBtn": "Save Modules",
+  "modules.stateOn": "ON",
+  "modules.stateOff": "OFF",
   "modules.coreNotice":
     "Dashboard, Ledger, and Parties/Contacts are always included.",
 
@@ -205,6 +207,9 @@ export const EN_DICTIONARY = {
 
   // Settings & Language
   "settings.title": "Account & Workspace Settings",
+  "settings.subtitleBase": "Manage your profile and password security.",
+  "settings.subtitleWithAuditPrefix":
+    "Manage your profile, password security, and immutable audit logs for",
   "settings.profileTab": "My Profile & Password",
   "settings.auditTab": "Workspace Audit Log",
   "settings.languageLabel": "App Language (EN / اردو)",
@@ -976,6 +981,8 @@ export const UR_DICTIONARY: Record<I18nKey, string> = {
   "modules.savedMsg": "ورک اسپیس ماڈیولز اپڈیٹ ہو گئے — مینو تازہ ہو گیا۔",
   "modules.saving": "محفوظ ہو رہا ہے...",
   "modules.saveBtn": "ماڈیولز محفوظ کریں",
+  "modules.stateOn": "آن",
+  "modules.stateOff": "آف",
   "modules.coreNotice":
     "ڈیش بورڈ، کھاتہ/لیجر اور پارٹیز ہمیشہ شامل رہتے ہیں۔",
 
@@ -1054,6 +1061,9 @@ export const UR_DICTIONARY: Record<I18nKey, string> = {
 
   // Settings & Language
   "settings.title": "اکاؤنٹ اور ورک اسپیس سیٹنگز",
+  "settings.subtitleBase": "اپنی پروفائل اور پاس ورڈ سیکیورٹی کا انتظام کریں۔",
+  "settings.subtitleWithAuditPrefix":
+    "اپنی پروفائل، پاس ورڈ سیکیورٹی اور مستقل آڈٹ لاگز کا انتظام کریں برائے",
   "settings.profileTab": "میری پروفائل اور پاس ورڈ",
   "settings.auditTab": "ورک اسپیس آڈٹ لاگ",
   "settings.languageLabel": "ایپ کی زبان (EN / اردو)",

@@ -24,7 +24,7 @@ async function runSmokeChecks() {
     { buildWhatsAppUrl, formatPartyKhattaWhatsApp, formatSettlementSlipWhatsApp, formatSalesInvoiceWhatsApp },
     { DICTIONARIES },
     { formatMorningDigestWhatsApp },
-    { getWorkspaceUiProfile },
+    { getWorkspaceUiProfile, normalizeWorkspaceTemplateForType },
     { unitCodePrefixForWorkspace, calculateProportionalBulkCogs },
     { calculateInvoiceTotals },
     { checkPlanLimit },
@@ -425,6 +425,61 @@ async function runSmokeChecks() {
     });
     assert.equal(homeCustom.modules.units, true);
     assert.equal(homeCustom.modules.agreements, false);
+
+    // BUSINESS / BRANCH / GODOWN must NEVER fall back to HOME_HOUSEHOLD copy or lose business filters
+    // even if template is HOME_HOUSEHOLD or units/agreements are toggled off.
+    const businessWithHomeTemplate = getWorkspaceUiProfile({
+      type: "BUSINESS",
+      template: "HOME_HOUSEHOLD",
+      enabledModules: null,
+    });
+    assert.equal(businessWithHomeTemplate.group, "BUSINESS");
+    assert.equal(businessWithHomeTemplate.hideGiveKharcha, false);
+    assert.equal(businessWithHomeTemplate.peopleLabelKey, "nav.people");
+    assert.equal(businessWithHomeTemplate.planLabelKey, "nav.plan");
+    assert.equal(businessWithHomeTemplate.planShortLabelKey, "nav.planShort");
+    assert.equal(businessWithHomeTemplate.accent.badgeBg, "bg-cobalt");
+
+    const branchModulesOff = getWorkspaceUiProfile({
+      type: "BRANCH",
+      template: "FURNITURE_SHOP",
+      enabledModules: { units: false, agreements: false, schedules: true, assets: true },
+    });
+    assert.equal(branchModulesOff.group, "BUSINESS");
+    assert.equal(branchModulesOff.hideGiveKharcha, false);
+    assert.equal(branchModulesOff.peopleLabelKey, "nav.people");
+    assert.equal(branchModulesOff.planLabelKey, "nav.plan");
+
+    const godownWithHomeTemplate = getWorkspaceUiProfile({
+      type: "GODOWN",
+      template: "HOME_HOUSEHOLD",
+      enabledModules: { units: false, agreements: false, schedules: true, assets: false },
+    });
+    assert.equal(godownWithHomeTemplate.group, "BUSINESS");
+    assert.equal(godownWithHomeTemplate.hideGiveKharcha, false);
+    assert.equal(godownWithHomeTemplate.accent.badgeBg, "bg-amber-pop");
+
+    // Type/template pairing normalization prevents accidental BUSINESS + HOME_HOUSEHOLD creation
+    assert.equal(
+      normalizeWorkspaceTemplateForType("BUSINESS", "HOME_HOUSEHOLD"),
+      "RETAIL_GENERAL"
+    );
+    assert.equal(
+      normalizeWorkspaceTemplateForType("GODOWN", "HOME_HOUSEHOLD"),
+      "WORKSHOP_FLEET"
+    );
+    assert.equal(
+      normalizeWorkspaceTemplateForType("HOME", "FURNITURE_SHOP"),
+      "HOME_HOUSEHOLD"
+    );
+    assert.equal(
+      normalizeWorkspaceTemplateForType("PERSONAL", "HOME_HOUSEHOLD"),
+      "CUSTOM"
+    );
+    assert.equal(
+      normalizeWorkspaceTemplateForType("BUSINESS", "CUSTOM"),
+      "CUSTOM"
+    );
   });
 
   // 10. Multi-Persona Audit Regression Checks: Retail STK prefix & Settlement Prior Balance

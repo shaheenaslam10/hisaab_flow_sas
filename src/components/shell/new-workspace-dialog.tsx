@@ -17,6 +17,7 @@ import {
   getWorkspaceTypeLabel,
   type I18nKey,
 } from "@/lib/i18n";
+import { normalizeWorkspaceTemplateForType } from "@/lib/workspace-modules";
 
 const SPACE_PRESETS: Array<{
   id: string;
@@ -126,6 +127,33 @@ export function NewWorkspaceDialog({
       cancelled = true;
     };
   }, [open]);
+
+  const handleTypeChange = (nextType: WorkspaceType) => {
+    setType(nextType);
+    if (BUILTIN_TEMPLATE_SET.has(templateCode)) {
+      const normalized = normalizeWorkspaceTemplateForType(
+        nextType,
+        templateCode as WorkspaceTemplate
+      );
+      if (normalized !== templateCode) {
+        setTemplateCode(normalized);
+      }
+    }
+  };
+
+  const handleTemplateChange = (code: string) => {
+    setTemplateCode(code);
+    const matched = dynamicTemplates.find((d) => d.code === code);
+    if (matched) {
+      setType(matched.defaultWorkspaceType);
+      return;
+    }
+    if (code === "HOME_HOUSEHOLD") setType("HOME");
+    else if (code === "WORKSHOP_FLEET") setType("GODOWN");
+    else if (code === "FURNITURE_SHOP" || code === "RETAIL_GENERAL") {
+      setType("BUSINESS");
+    }
+  };
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -245,7 +273,7 @@ export function NewWorkspaceDialog({
                   <button
                     key={option.value}
                     type="button"
-                    onClick={() => setType(option.value)}
+                    onClick={() => handleTypeChange(option.value)}
                     className={`bento-press flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border-[1.5px] px-2 text-xs font-bold ${
                       active
                         ? "bento-pill border-border bg-mint text-[#141413]"
@@ -270,14 +298,7 @@ export function NewWorkspaceDialog({
             <select
               id="new-ws-template"
               value={templateCode}
-              onChange={(e) => {
-                const code = e.target.value;
-                setTemplateCode(code);
-                const matched = dynamicTemplates.find((d) => d.code === code);
-                if (matched) {
-                  setType(matched.defaultWorkspaceType);
-                }
-              }}
+              onChange={(e) => handleTemplateChange(e.target.value)}
               className="min-h-11 w-full rounded-xl border-[1.5px] border-border bg-background px-3.5 text-sm font-medium text-foreground focus:outline-2 focus:outline-offset-1 focus:outline-cobalt"
             >
               {dynamicTemplates.length > 0
