@@ -3,6 +3,7 @@ import { apiSuccess, ApiError, handleApiError } from "@/lib/api";
 import { db } from "@/lib/db";
 import { generateSessionToken, hashSessionToken, hashPassword, verifyPassword } from "@/lib/auth";
 import { ADMIN_COOKIE, checkBrowser, cookieOptions, platformSession, requireSuperAdmin } from "@/lib/platform-auth";
+import { checkRateLimit, getClientIp, rateLimitExceededResponse, resetRateLimitKey } from "@/lib/rate-limit";
 
 const password = z.string().min(1).max(128);
 const signIn = z.object({email: z.string().trim().email().max(191).toLowerCase(), password});
@@ -11,6 +12,15 @@ export async function POST(req: Request) {
   try {
     checkBrowser(req);
     const input = signIn.parse(await req.json());
+    const rateKey = `admin-login:${getClientIp(req)}:${input.email}`;
+    const limit = checkRateLimit({
+      key: rateKey,
+      maxAttempts: 6,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (!limit.allowed) {
+      return rateLimitExceededResponse(limit.retryAfterSeconds);
+    }
     const account = await db.platformAdmin.findUnique({ where: {email: input.email} });
     const denied = new ApiError(401, "INVALID_LOGIN", "Check your platform credentials or try again later.");
     if (account?.lockedUntil && account.lockedUntil > new Date()) throw denied;
@@ -26,6 +36,7 @@ export async function POST(req: Request) {
       }
       throw denied;
     }
+    resetRateLimitKey(rateKey);
     const token = generateSessionToken();
     const expiresAt = new Date(Date.now() + 8 * 3600000);
     const previous = await platformSession(req.headers);
