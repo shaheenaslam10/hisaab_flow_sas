@@ -1,11 +1,13 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   Box,
   Layers,
+  Lock,
   PackageCheck,
   Plus,
   ReceiptText,
@@ -26,6 +28,7 @@ import { UnitDetailSheet } from "@/components/units/unit-detail-sheet";
 import { InvoiceBuilderSheet } from "@/components/units/invoice-builder-sheet";
 import { InvoicePreviewDialog } from "@/components/units/invoice-preview-dialog";
 import type { SalesInvoiceDTO } from "@/lib/invoices";
+import type { TenantPlanUsageDTO } from "@/lib/plan-limits";
 import {
   formatPKR,
   formatShortDate,
@@ -91,8 +94,34 @@ export function UnitsHub() {
   const [recentInvoices, setRecentInvoices] = React.useState<SalesInvoiceDTO[]>(
     []
   );
+  const [invoicesLocked, setInvoicesLocked] = React.useState(false);
 
   const workspaceId = activeWorkspace?.id ?? null;
+
+  React.useEffect(() => {
+    if (!workspaceId) return;
+    let cancelled = false;
+    fetch(`/api/v1/workspaces/${workspaceId}/plan-usage`, {
+      credentials: "include",
+      cache: "no-store",
+    })
+      .then((r) => (r.ok ? r.json() : { data: null }))
+      .then((payload: { data?: TenantPlanUsageDTO | null }) => {
+        if (cancelled) return;
+        const u = payload.data;
+        setInvoicesLocked(
+          Boolean(
+            u &&
+              u.monetizationMode === "FREEMIUM" &&
+              !u.featureFlags.multiItemInvoices
+          )
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId, dataRevision]);
 
   React.useEffect(() => {
     if (!workspaceId) return;
@@ -217,14 +246,27 @@ export function UnitsHub() {
 
         {canWriteUnits ? (
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-            <button
-              type="button"
-              onClick={() => setInvoiceBuilderOpen(true)}
-              className="bento-pill bento-press inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-mint px-4 font-display text-sm font-extrabold text-[#141413] hover:bg-mint/90"
-            >
-              <ReceiptText className="size-4" />
-              <span>{t("inv.newBillBtn")}</span>
-            </button>
+            {invoicesLocked ? (
+              <Link
+                href="/settings?tab=billing"
+                className="bento-pill bento-press inline-flex min-h-11 items-center gap-2 rounded-xl bg-amber-pop/85 px-4 font-display text-sm font-extrabold text-[#141413]"
+              >
+                <Lock className="size-4" />
+                <span>{t("inv.newBillBtn")}</span>
+                <span className="rounded-full border border-[#141413]/40 bg-white px-2 py-0.5 text-[10px] font-extrabold">
+                  {t("billing.proBadge")}
+                </span>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setInvoiceBuilderOpen(true)}
+                className="bento-pill bento-press inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-mint px-4 font-display text-sm font-extrabold text-[#141413] hover:bg-mint/90"
+              >
+                <ReceiptText className="size-4" />
+                <span>{t("inv.newBillBtn")}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setNewDialogOpen(true)}

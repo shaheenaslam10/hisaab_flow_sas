@@ -3,6 +3,7 @@ import { apiSuccess, handleApiError } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { createSalesInvoice, listSalesInvoices } from "@/lib/invoices";
 import { toDecimal, toQuantityDecimal } from "@/lib/ledger";
+import { assertTenantFeature } from "@/lib/plan-limits";
 import { requireWorkspaceRole } from "@/lib/rbac";
 
 const numericInput = z.union([z.string(), z.number()]);
@@ -66,6 +67,7 @@ export async function POST(
     const { user } = await requireAuth(req);
     const { id: workspaceId } = await context.params;
     const access = await requireWorkspaceRole(user.id, workspaceId, "ledger:write");
+    await assertTenantFeature(access.workspace.tenantId, "multiItemInvoices");
 
     const rawBody: unknown = await req.json();
     const input = createInvoiceSchema.parse(rawBody);

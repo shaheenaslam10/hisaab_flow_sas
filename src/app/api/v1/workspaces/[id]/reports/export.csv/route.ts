@@ -14,6 +14,7 @@ import {
   viewerScopeFromAccess,
 } from "@/lib/ledger";
 import { formatPktDateIso } from "@/lib/pkt-time";
+import { assertTenantFeature } from "@/lib/plan-limits";
 import { requireWorkspaceRole } from "@/lib/rbac";
 import { buildTransactionsCsv, parseDateRangeParam } from "@/lib/reports";
 
@@ -32,6 +33,7 @@ export async function GET(
         "CSV ledger exports are available to workspace owners, managers, and staff"
       );
     }
+    await assertTenantFeature(access.workspace.tenantId, "csvExport");
 
     const url = new URL(req.url);
     const kindParam = url.searchParams.get("kind");

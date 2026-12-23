@@ -1,5 +1,11 @@
-import type { TenantPlan } from "@/generated/prisma/client";
+import type { MonetizationMode, TenantPlan } from "@/generated/prisma/client";
 import { ApiError } from "@/lib/api";
+import {
+  getBillingSnapshotForTenant,
+  type EffectiveAccessSource,
+  type FeatureFlagKey,
+  type PlanFeatureFlags,
+} from "@/lib/billing";
 import { db } from "@/lib/db";
 
 export interface PlanTierLimits {
@@ -37,10 +43,16 @@ export interface PlanLimitCheckResult {
 export function checkPlanLimit(
   plan: TenantPlan,
   kind: "workspaces" | "members",
-  currentCount: number
+  currentCount: number,
+  explicitLimit?: number
 ): PlanLimitCheckResult {
   const limits = PLAN_LIMITS[plan];
-  const limit = kind === "workspaces" ? limits.maxWorkspaces : limits.maxMembers;
+  const limit =
+    explicitLimit !== undefined
+      ? explicitLimit
+      : kind === "workspaces"
+        ? limits.maxWorkspaces
+        : limits.maxMembers;
   return {
     allowed: currentCount < limit,
     plan,
@@ -54,6 +66,17 @@ export interface TenantPlanUsageDTO {
   tenantId: string;
   tenantName: string;
   plan: TenantPlan;
+  effectivePlan: TenantPlan;
+  monetizationMode: MonetizationMode;
+  accessSource: EffectiveAccessSource;
+  isCompFree: boolean;
+  compNote: string | null;
+  compExpiresAt: string | null;
+  periodEnd: string | null;
+  daysRemaining: number | null;
+  isExpiringSoon: boolean;
+  isExpired: boolean;
+  featureFlags: PlanFeatureFlags;
   workspacesUsed: number;
   maxWorkspaces: number;
   membersUsed: number;
@@ -65,28 +88,31 @@ export interface TenantPlanUsageDTO {
 export async function getTenantPlanUsage(
   tenantId: string
 ): Promise<TenantPlanUsageDTO | null> {
-  const tenant = await db.tenant.findFirst({
-    where: { id: tenantId, deletedAt: null },
-    select: {
-      id: true,
-      name: true,
-      plan: true,
-      aiCallsUsed: true,
-      aiMonthlyQuota: true,
-      workspaces: {
-        where: { isActive: true, deletedAt: null },
-        select: {
-          id: true,
-          members: {
-            where: { isActive: true, deletedAt: null },
-            select: { userId: true },
+  const [tenant, snapshot] = await Promise.all([
+    db.tenant.findFirst({
+      where: { id: tenantId, deletedAt: null },
+      select: {
+        id: true,
+        name: true,
+        plan: true,
+        aiCallsUsed: true,
+        aiMonthlyQuota: true,
+        workspaces: {
+          where: { isActive: true, deletedAt: null },
+          select: {
+            id: true,
+            members: {
+              where: { isActive: true, deletedAt: null },
+              select: { userId: true },
+            },
           },
         },
       },
-    },
-  });
+    }),
+    getBillingSnapshotForTenant(tenantId),
+  ]);
 
-  if (!tenant) return null;
+  if (!tenant || !snapshot) return null;
 
   const uniqueMemberIds = new Set<string>();
   for (const ws of tenant.workspaces) {
@@ -95,15 +121,26 @@ export async function getTenantPlanUsage(
     }
   }
 
-  const limits = PLAN_LIMITS[tenant.plan];
+  const eff = snapshot.effective;
   return {
     tenantId: tenant.id,
     tenantName: tenant.name,
     plan: tenant.plan,
+    effectivePlan: eff.effectivePlan,
+    monetizationMode: eff.monetizationMode,
+    accessSource: eff.accessSource,
+    isCompFree: eff.isCompFree,
+    compNote: eff.compNote,
+    compExpiresAt: eff.compExpiresAt,
+    periodEnd: eff.periodEnd,
+    daysRemaining: eff.daysRemaining,
+    isExpiringSoon: eff.isExpiringSoon,
+    isExpired: eff.isExpired,
+    featureFlags: eff.featureFlags,
     workspacesUsed: tenant.workspaces.length,
-    maxWorkspaces: limits.maxWorkspaces,
+    maxWorkspaces: eff.maxWorkspaces,
     membersUsed: uniqueMemberIds.size,
-    maxMembers: limits.maxMembers,
+    maxMembers: eff.maxMembers,
     aiCallsUsed: tenant.aiCallsUsed,
     aiMonthlyQuota: tenant.aiMonthlyQuota,
   };
@@ -115,12 +152,17 @@ export async function assertTenantWorkspaceLimit(
   const usage = await getTenantPlanUsage(tenantId);
   if (!usage) return;
 
-  const check = checkPlanLimit(usage.plan, "workspaces", usage.workspacesUsed);
+  const check = checkPlanLimit(
+    usage.effectivePlan,
+    "workspaces",
+    usage.workspacesUsed,
+    usage.maxWorkspaces
+  );
   if (!check.allowed) {
     throw new ApiError(
       403,
       "PLAN_LIMIT_REACHED",
-      `Your ${usage.plan} plan allows up to ${check.limit} workspaces (currently ${check.current}). Upgrade your plan to add more spaces.`
+      `Your ${usage.effectivePlan} plan allows up to ${check.limit} workspaces (currently ${check.current}). Upgrade your plan in Settings to add more spaces.`
     );
   }
 }
@@ -129,23 +171,26 @@ export async function assertTenantMemberLimit(
   tenantId: string,
   candidateUserId?: string | null
 ): Promise<void> {
-  const tenant = await db.tenant.findFirst({
-    where: { id: tenantId, deletedAt: null },
-    select: {
-      plan: true,
-      workspaces: {
-        where: { isActive: true, deletedAt: null },
-        select: {
-          members: {
-            where: { isActive: true, deletedAt: null },
-            select: { userId: true },
+  const [tenant, snapshot] = await Promise.all([
+    db.tenant.findFirst({
+      where: { id: tenantId, deletedAt: null },
+      select: {
+        plan: true,
+        workspaces: {
+          where: { isActive: true, deletedAt: null },
+          select: {
+            members: {
+              where: { isActive: true, deletedAt: null },
+              select: { userId: true },
+            },
           },
         },
       },
-    },
-  });
+    }),
+    getBillingSnapshotForTenant(tenantId),
+  ]);
 
-  if (!tenant) return;
+  if (!tenant || !snapshot) return;
 
   const uniqueMemberIds = new Set<string>();
   for (const ws of tenant.workspaces) {
@@ -159,12 +204,50 @@ export async function assertTenantMemberLimit(
     return;
   }
 
-  const check = checkPlanLimit(tenant.plan, "members", uniqueMemberIds.size);
+  const eff = snapshot.effective;
+  const check = checkPlanLimit(
+    eff.effectivePlan,
+    "members",
+    uniqueMemberIds.size,
+    eff.maxMembers
+  );
   if (!check.allowed) {
     throw new ApiError(
       403,
       "PLAN_LIMIT_REACHED",
-      `Your ${tenant.plan} plan allows up to ${check.limit} team/family members (currently ${check.current}). Upgrade your plan to invite more people.`
+      `Your ${eff.effectivePlan} plan allows up to ${check.limit} team/family members (currently ${check.current}). Upgrade your plan in Settings to invite more people.`
     );
   }
+}
+
+const FEATURE_LABELS: Record<FeatureFlagKey, string> = {
+  multiItemInvoices: "Multi-Item Branded Invoices",
+  agreementsAndFleet: "Worker Agreements, Fleet & Settlements",
+  fullBackups: "Full JSON Workspace Backups",
+  csvExport: "CSV Ledger Exports",
+};
+
+/**
+ * Soft feature gate:
+ * - Always allowed in FREE_LAUNCH mode and for active VIP/Comp accounts.
+ * - In FREEMIUM mode, blocks creating new gated actions with 403 FEATURE_LOCKED
+ *   while preserving full read access to existing data.
+ */
+export async function assertTenantFeature(
+  tenantId: string,
+  feature: FeatureFlagKey
+): Promise<void> {
+  const snapshot = await getBillingSnapshotForTenant(tenantId);
+  if (!snapshot) return;
+
+  const eff = snapshot.effective;
+  if (eff.monetizationMode === "FREE_LAUNCH" || eff.featureFlags[feature]) {
+    return;
+  }
+
+  throw new ApiError(
+    403,
+    "FEATURE_LOCKED",
+    `${FEATURE_LABELS[feature]} requires a Pro plan. Upgrade in Settings → Plan & Billing.`
+  );
 }

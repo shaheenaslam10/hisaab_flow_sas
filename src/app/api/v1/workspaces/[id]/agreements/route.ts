@@ -9,6 +9,7 @@ import { writeAuditLog } from "@/lib/audit";
 import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatDecimal, toDecimal, viewerScopeFromAccess } from "@/lib/ledger";
+import { assertTenantFeature } from "@/lib/plan-limits";
 import { requireWorkspaceRole } from "@/lib/rbac";
 import {
   listAgreementSummaries,
@@ -74,6 +75,7 @@ export async function POST(
       workspaceId,
       "approvals:review"
     );
+    await assertTenantFeature(access.workspace.tenantId, "agreementsAndFleet");
 
     const rawBody: unknown = await req.json();
     const input = createAgreementSchema.parse(rawBody);

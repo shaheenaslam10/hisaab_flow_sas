@@ -8,11 +8,14 @@ import {
   CalendarClock,
   CheckCircle2,
   ClipboardList,
+  CreditCard,
+  Crown,
   DatabaseBackup,
   Download,
   Gauge,
   KeyRound,
   Languages,
+  Lock,
   LogOut,
   RefreshCw,
   Search,
@@ -21,9 +24,11 @@ import {
   User,
 } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { useWorkspace } from "@/components/shell/workspace-context";
 import { useLanguage } from "@/components/shell/language-context";
+import { BillingTab } from "@/components/settings/billing-tab";
 import type { AuditLogItemDTO } from "@/lib/khatta-types";
 import { formatShortDate } from "@/lib/ledger-types";
 import type { I18nKey } from "@/lib/i18n";
@@ -34,7 +39,7 @@ import {
   type WorkspaceModules,
 } from "@/lib/workspace-modules";
 
-type SettingsTab = "profile" | "audit";
+type SettingsTab = "profile" | "billing" | "audit";
 
 const ACTION_FILTERS = [
   { id: "", label: "All Actions" },
@@ -288,7 +293,11 @@ function WorkspaceModulesCard() {
   );
 }
 
-function PlanAndBackupSection() {
+function PlanAndBackupSection({
+  onOpenBillingTab,
+}: {
+  onOpenBillingTab: () => void;
+}) {
   const { activeWorkspace } = useWorkspace();
   const { t } = useLanguage();
   const [usage, setUsage] = React.useState<TenantPlanUsageDTO | null>(null);
@@ -315,6 +324,8 @@ function PlanAndBackupSection() {
   if (!activeWorkspace) return null;
 
   const isPrimaryOwner = activeWorkspace.role === "PRIMARY_OWNER";
+  const backupLocked =
+    usage?.monetizationMode === "FREEMIUM" && !usage.featureFlags.fullBackups;
 
   const renderBar = (label: string, used: number, max: number) => {
     const pct = max > 0 ? Math.min(100, Math.round((used / max) * 100)) : 0;
@@ -346,9 +357,22 @@ function PlanAndBackupSection() {
                 {t("planUsage.title")}
               </h2>
             </div>
-            <span className="rounded-full border border-border bg-mint px-3 py-0.5 font-display text-xs font-extrabold text-[#141413]">
-              {usage.plan}
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {usage.monetizationMode === "FREE_LAUNCH" ? (
+                <span className="rounded-full border border-border bg-mint px-3 py-0.5 font-display text-xs font-extrabold text-[#141413]">
+                  {t("billing.earlyAccessTitle")}
+                </span>
+              ) : usage.isCompFree ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-border bg-amber-pop px-3 py-0.5 font-display text-xs font-extrabold text-[#141413]">
+                  <Crown className="size-3.5" />
+                  <span>{t("billing.vipBadge")}</span>
+                </span>
+              ) : (
+                <span className="rounded-full border border-border bg-mint px-3 py-0.5 font-display text-xs font-extrabold text-[#141413]">
+                  {usage.effectivePlan}
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="space-y-3">
@@ -376,22 +400,39 @@ function PlanAndBackupSection() {
       {isPrimaryOwner ? (
         <section className="bento-card flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <DatabaseBackup className="size-4 text-cobalt" />
               <h2 className="font-display text-lg font-extrabold text-foreground">
                 {t("backup.title")}
               </h2>
+              {backupLocked ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-border bg-amber-pop px-2 py-0.5 text-[10px] font-extrabold text-[#141413]">
+                  <Lock className="size-3" />
+                  <span>{t("billing.proBadge")}</span>
+                </span>
+              ) : null}
             </div>
             <p className="text-xs text-muted-foreground">{t("backup.desc")}</p>
           </div>
-          <a
-            href={`/api/v1/workspaces/${activeWorkspace.id}/backup.json`}
-            download
-            className="bento-pill bento-press inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-cobalt px-4 font-display text-xs font-extrabold text-white hover:bg-cobalt/90"
-          >
-            <Download className="size-4" />
-            <span>{t("backup.downloadBtn")}</span>
-          </a>
+          {backupLocked ? (
+            <button
+              type="button"
+              onClick={onOpenBillingTab}
+              className="bento-pill bento-press inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-amber-pop px-4 font-display text-xs font-extrabold text-[#141413]"
+            >
+              <Lock className="size-4" />
+              <span>{t("billing.upgradeRenewBtn")}</span>
+            </button>
+          ) : (
+            <a
+              href={`/api/v1/workspaces/${activeWorkspace.id}/backup.json`}
+              download
+              className="bento-pill bento-press inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-cobalt px-4 font-display text-xs font-extrabold text-white hover:bg-cobalt/90"
+            >
+              <Download className="size-4" />
+              <span>{t("backup.downloadBtn")}</span>
+            </a>
+          )}
         </section>
       ) : null}
     </div>
@@ -399,13 +440,24 @@ function PlanAndBackupSection() {
 }
 
 export function SettingsHub() {
+  const searchParams = useSearchParams();
   const { currentUser, activeWorkspace, refreshAuth, logout } = useWorkspace();
   const { locale, setLocale, t } = useLanguage();
+  const isPrimaryOwner = activeWorkspace?.role === "PRIMARY_OWNER";
   const canViewAudit =
     activeWorkspace?.role === "PRIMARY_OWNER" ||
     activeWorkspace?.role === "CO_OWNER";
 
-  const [tab, setTab] = React.useState<SettingsTab>("profile");
+  const requestedTab = searchParams.get("tab");
+  const [selectedTab, setSelectedTab] = React.useState<SettingsTab | null>(null);
+  const tab: SettingsTab =
+    selectedTab ??
+    (requestedTab === "billing" && isPrimaryOwner
+      ? "billing"
+      : requestedTab === "audit" && canViewAudit
+        ? "audit"
+        : "profile");
+  const setTab = (next: SettingsTab) => setSelectedTab(next);
 
   // Profile & password state
   const [name, setName] = React.useState(currentUser?.name ?? "");
@@ -578,6 +630,23 @@ export function SettingsHub() {
           <span>{t("settings.profileTab")}</span>
         </button>
 
+        {isPrimaryOwner ? (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "billing"}
+            onClick={() => setTab("billing")}
+            className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-4 font-display text-sm font-bold transition-colors ${
+              tab === "billing"
+                ? "border-[1.5px] border-border bg-mint text-[#141413]"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <CreditCard className="size-4" />
+            <span>{t("billing.tabTitle")}</span>
+          </button>
+        ) : null}
+
         {canViewAudit ? (
           <button
             type="button"
@@ -600,7 +669,9 @@ export function SettingsHub() {
         <div className="space-y-6">
           {canViewAudit && activeWorkspace ? <WorkspaceModulesCard /> : null}
 
-          <PlanAndBackupSection />
+          <PlanAndBackupSection
+            onOpenBillingTab={() => setTab("billing")}
+          />
 
           <form
             onSubmit={handleSaveProfile}
@@ -789,6 +860,8 @@ export function SettingsHub() {
           </div>
           </form>
         </div>
+      ) : tab === "billing" && isPrimaryOwner ? (
+        <BillingTab />
       ) : (
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">

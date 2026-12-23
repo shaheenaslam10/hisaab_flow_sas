@@ -1,4 +1,12 @@
-import type { TenantPlan, WorkspaceType } from "@/generated/prisma/client";
+import {
+  Prisma,
+  type BillingCycle,
+  type MonetizationMode,
+  type SubscriptionStatus,
+  type TenantPlan,
+  type WorkspaceType,
+} from "@/generated/prisma/client";
+import { getPlatformBillingConfig } from "@/lib/billing";
 import { db } from "@/lib/db";
 import {
   getActiveStorageDriver,
@@ -18,6 +26,13 @@ export interface AdminTenantSummary {
   id: string;
   name: string;
   plan: TenantPlan;
+  subscriptionStatus: SubscriptionStatus;
+  billingCycle: BillingCycle | null;
+  currentPeriodEnd: string | null;
+  isCompFree: boolean;
+  compPlan: TenantPlan | null;
+  compNote: string | null;
+  compExpiresAt: string | null;
   isSuspended: boolean;
   aiMonthlyQuota: number;
   aiCallsUsed: number;
@@ -31,6 +46,7 @@ export interface AdminTenantSummary {
 
 export interface AdminOverviewData {
   storageDriver: StorageDriverMode;
+  monetizationMode: MonetizationMode;
   kpis: {
     totalTenants: number;
     suspendedTenants: number;
@@ -38,6 +54,11 @@ export interface AdminOverviewData {
     activeUsers: number;
     totalAiCallsUsed: number;
     planBreakdown: Record<TenantPlan, number>;
+    activePaidCount: number;
+    vipCompCount: number;
+    pendingProofsCount: number;
+    expiringSoonCount: number;
+    approvedRevenuePkr: string;
   };
   tenants: AdminTenantSummary[];
 }
@@ -62,13 +83,30 @@ export { requireSuperAdmin } from "./platform-auth";
  * PRIVACY RULE: Never queries or returns private tenant transactions, wallet balances, or party details.
  */
 export async function getAdminOverview(): Promise<AdminOverviewData> {
-  const [tenants, activeUsers, totalWorkspaces] = await Promise.all([
+  const now = new Date();
+  const sevenDaysFromNow = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+
+  const [
+    tenants,
+    activeUsers,
+    totalWorkspaces,
+    billingConfig,
+    pendingProofsCount,
+    approvedRevenueAgg,
+  ] = await Promise.all([
     db.tenant.findMany({
       where: { deletedAt: null },
       select: {
         id: true,
         name: true,
         plan: true,
+        subscriptionStatus: true,
+        billingCycle: true,
+        currentPeriodEnd: true,
+        isCompFree: true,
+        compPlan: true,
+        compNote: true,
+        compExpiresAt: true,
         isSuspended: true,
         aiMonthlyQuota: true,
         aiCallsUsed: true,
@@ -100,6 +138,14 @@ export async function getAdminOverview(): Promise<AdminOverviewData> {
     db.workspace.count({
       where: { isActive: true, deletedAt: null, tenant: { deletedAt: null } },
     }),
+    getPlatformBillingConfig(),
+    db.subscriptionPayment.count({
+      where: { status: "PENDING" },
+    }),
+    db.subscriptionPayment.aggregate({
+      where: { status: "APPROVED" },
+      _sum: { amountPkr: true },
+    }),
   ]);
 
   const planBreakdown: Record<TenantPlan, number> = {
@@ -110,11 +156,29 @@ export async function getAdminOverview(): Promise<AdminOverviewData> {
 
   let suspendedTenants = 0;
   let totalAiCallsUsed = 0;
+  let activePaidCount = 0;
+  let vipCompCount = 0;
+  let expiringSoonCount = 0;
 
   const tenantRows: AdminTenantSummary[] = tenants.map((t) => {
     planBreakdown[t.plan] += 1;
     if (t.isSuspended) suspendedTenants += 1;
     totalAiCallsUsed += t.aiCallsUsed;
+
+    const compActive =
+      t.isCompFree && (!t.compExpiresAt || t.compExpiresAt > now);
+    if (compActive) {
+      vipCompCount += 1;
+    } else if (
+      t.subscriptionStatus === "ACTIVE" &&
+      t.plan !== "FREE" &&
+      (!t.currentPeriodEnd || t.currentPeriodEnd > now)
+    ) {
+      activePaidCount += 1;
+      if (t.currentPeriodEnd && t.currentPeriodEnd <= sevenDaysFromNow) {
+        expiringSoonCount += 1;
+      }
+    }
 
     const uniqueUserIds = new Set<string>();
     for (const ws of t.workspaces) {
@@ -127,6 +191,15 @@ export async function getAdminOverview(): Promise<AdminOverviewData> {
       id: t.id,
       name: t.name,
       plan: t.plan,
+      subscriptionStatus: t.subscriptionStatus,
+      billingCycle: t.billingCycle,
+      currentPeriodEnd: t.currentPeriodEnd
+        ? t.currentPeriodEnd.toISOString()
+        : null,
+      isCompFree: t.isCompFree,
+      compPlan: t.compPlan,
+      compNote: t.compNote,
+      compExpiresAt: t.compExpiresAt ? t.compExpiresAt.toISOString() : null,
       isSuspended: t.isSuspended,
       aiMonthlyQuota: t.aiMonthlyQuota,
       aiCallsUsed: t.aiCallsUsed,
@@ -139,8 +212,12 @@ export async function getAdminOverview(): Promise<AdminOverviewData> {
     };
   });
 
+  const approvedRevenue =
+    approvedRevenueAgg._sum.amountPkr ?? new Prisma.Decimal(0);
+
   return {
     storageDriver: getActiveStorageDriver(),
+    monetizationMode: billingConfig.monetizationMode,
     kpis: {
       totalTenants: tenants.length,
       suspendedTenants,
@@ -148,6 +225,11 @@ export async function getAdminOverview(): Promise<AdminOverviewData> {
       activeUsers,
       totalAiCallsUsed,
       planBreakdown,
+      activePaidCount,
+      vipCompCount,
+      pendingProofsCount,
+      expiringSoonCount,
+      approvedRevenuePkr: approvedRevenue.toFixed(2),
     },
     tenants: tenantRows,
   };

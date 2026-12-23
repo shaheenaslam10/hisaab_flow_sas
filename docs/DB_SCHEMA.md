@@ -1,6 +1,6 @@
 # Database Schema — HisaabFlow
 
-> Status: **Sprint 13 Complete (Zero-AI Clean Mode `ENABLE_AI=false`, Per-Vehicle Fleet P&L, Itemized Hybrid Partnerships + Pull Period Net Profit, Atomic Invoice Void + Paired Cross-Workspace Transfer Void, Needs Attention Badges)**
+> Status: **Sprint 16 Complete (Multi-Select Registration UX + Free-Launch / Freemium Billing Engine + Owner VIP/Comp Accounts + Direct Admin Account Creator)**
 > Engine: MySQL via Prisma 7.10.1 (`prisma/schema.prisma`, `prisma.config.ts`, `@prisma/adapter-mariadb`). Money uses `@db.Decimal(14, 2)`, qty `@db.Decimal(12, 2)`, pct `@db.Decimal(5, 2)`.
 
 ## Platform access
@@ -32,6 +32,11 @@ PlatformAdmin stores the administrator email, password hash, enabled state and s
 - `ScheduleCadence`: `DAILY` | `WEEKLY` | `MONTHLY` | `YEARLY` | `CUSTOM_DAYS`
 - `AssetType`: `SHOP_LEASE` | `VEHICLE` | `PROPERTY` | `EQUIPMENT`
 - `AssetEventType`: `PAGRI_DEPOSIT` | `THEKEDAR_RENEWAL` | `MAINTENANCE` | `RENT_PAYMENT` | `INSPECTION` | `OTHER`
+- `MonetizationMode`: `FREE_LAUNCH` | `FREEMIUM`
+- `SubscriptionStatus`: `FREE` | `TRIAL` | `ACTIVE` | `PAST_DUE` | `EXPIRED`
+- `BillingCycle`: `MONTHLY` | `YEARLY`
+- `PaymentMethod`: `JAZZCASH` | `EASYPAISA` | `BANK_TRANSFER` | `CASH` | `MANUAL_ADMIN`
+- `SubscriptionPaymentStatus`: `PENDING` | `APPROVED` | `REJECTED`
 
 ## Active Models
 
@@ -39,7 +44,7 @@ PlatformAdmin stores the administrator email, password hash, enabled state and s
 | :--- | :--- | :--- |
 | `User` | `id`, `name`, `phone?` (unique), `email?` (unique), `passwordHash`, `preferredLocale` (`"en"`/`"ur"`), `isActive`, `deletedAt?`, timestamps | Has many `Session`, `Tenant`, `WorkspaceMember`, `AuditLog`, `Wallet`, `Party`, `Transaction`, `UnitCost`, `Attachment`, `WorkLog`, `Settlement`, `AssetEvent` |
 | `Session` | `id`, `tokenHash` (unique), `userId`, `expiresAt`, `userAgent?`, `createdAt` | Belongs to `User` (cascade); indexes on `userId`, `expiresAt` |
-| `Tenant` | `id`, `name`, `plan`, `ownerUserId`, `isSuspended`, `aiMonthlyQuota`, `aiCallsUsed`, `aiQuotaResetAt`, `deletedAt?`, timestamps | Belongs to `User`; has many `Workspace`, `AuditLog` |
+| `Tenant` | `id`, `name`, `plan`, `ownerUserId`, `isSuspended`, `aiMonthlyQuota`, `aiCallsUsed`, `aiQuotaResetAt`, `subscriptionStatus`, `billingCycle?`, `currentPeriodStart?`, `currentPeriodEnd?`, `graceEndsAt?`, `trialEndsAt?`, `isCompFree`, `compPlan?`, `compNote?`, `compExpiresAt?`, `deletedAt?`, timestamps | Belongs to `User`; has many `Workspace`, `AuditLog`, `SubscriptionPayment` |
 | `Workspace` | `id`, `tenantId`, `name`, `type`, `template`, `currency` (`"PKR"`), `enabledModules?` (`Json`), `isActive`, `deletedAt?`, timestamps | Belongs to `Tenant`; owns all workspace-scoped models (`RecurringSchedule`, `AssetLease`, `AssetEvent`, etc.) |
 | `WorkspaceMember` | `id`, `workspaceId`, `userId`, `role`, `scopeNote?`, `canViewProfit`, `isActive`, `deletedAt?`, timestamps | `@@unique([workspaceId, userId])`; index on `userId` |
 | `AuditLog` | `id`, `tenantId`, `workspaceId?`, `actorUserId`, `action`, `entityType`, `entityId`, `metadata` (`Json`), `createdAt` | Append-only; indexes on `(tenantId, createdAt)`, `(workspaceId, createdAt)`, `actorUserId` |
@@ -62,3 +67,6 @@ PlatformAdmin stores the administrator email, password hash, enabled state and s
 | `WorkspaceInvite` | `id`, `token` (unique), `workspaceId`, `role`, `canViewProfit`, `autoCreateCustodianWallet`, `walletName?`, `inviteeLabel?`, `createdById`, `expiresAt`, `acceptedAt?`, `acceptedById?`, `createdAt` | 7-day 1-tap WhatsApp invite links with optional auto-custodian wallet creation on join |
 | `SalesInvoice` | `id`, `workspaceId`, `invoiceNumber`, `status` (`"POSTED"`/`"VOIDED"`), `voidedAt?`, `voidReason?`, `partyId?`, `customerName?`, `customerPhone?`, `subtotal`, `discountAmount`, `totalAmount`, `paidAmount`, `dueAmount`, `notes?`, `transactionId?`, `issuedAt`, `createdById`, timestamps | `@@unique([workspaceId, invoiceNumber])`; multi-item branded bills linked atomically to double-entry ledger & stock with safe `voidSalesInvoice` restoration |
 | `SalesInvoiceItem` | `id`, `invoiceId`, `unitId?`, `description`, `quantity` (`Decimal(12,3)`), `unitPrice`, `unitCost`, `lineTotal` | Belongs to `SalesInvoice` (cascade) and optional `Unit` (proportional COGS stored per line) |
+| `PlatformBillingConfig` | `id` (`"default"`), `monetizationMode` (`FREE_LAUNCH` default), `trialDays` (`14`), `graceDays` (`7`), `jazzcashTitle?`, `jazzcashNumber?`, `easypaisaTitle?`, `easypaisaNumber?`, `bankName?`, `bankTitle?`, `bankIban?`, `supportWhatsapp?`, timestamps | Singleton platform billing & Pakistan payment channel configuration |
+| `PlanConfig` | `id`, `plan` (unique), `displayName`, `displayNameUr`, `monthlyPricePkr`, `yearlyPricePkr`, `maxWorkspaces`, `maxMembers`, `featureFlags?` (`Json`), `isActive`, timestamps | Live-editable PKR pricing, workspace/member caps & Pro feature flags (`FREE`/`PRO`/`ENTERPRISE`) |
+| `SubscriptionPayment` | `id`, `tenantId`, `requestedPlan`, `billingCycle`, `amountPkr`, `paymentMethod`, `transactionRef`, `proofImagePath?`, `status`, `reviewedByAdminId?`, `reviewedAt?`, `reviewNote?`, `periodStart?`, `periodEnd?`, `receiptNumber?` (unique), `submittedByUserId`, timestamps | Manual JazzCash/EasyPaisa/Bank payment proofs with private storage & `FOR UPDATE`-locked approval |

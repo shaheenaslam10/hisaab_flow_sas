@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   BookOpenText,
   Box,
   Building2,
@@ -39,6 +40,75 @@ import { QuickAddSheet } from "@/components/shell/quick-add-sheet";
 import { NewWorkspaceDialog } from "@/components/shell/new-workspace-dialog";
 import { OfflineSyncBanner } from "@/components/shell/offline-sync-banner";
 import { ApplyTemplateDialog } from "@/components/shell/apply-template-dialog";
+import type { TenantPlanUsageDTO } from "@/lib/plan-limits";
+
+function SubscriptionExpiryBanner() {
+  const { activeWorkspace } = useWorkspace();
+  const { t } = useLanguage();
+  const [usage, setUsage] = React.useState<{
+    workspaceId: string;
+    data: TenantPlanUsageDTO;
+  } | null>(null);
+
+  const isPrimaryOwner = activeWorkspace?.role === "PRIMARY_OWNER";
+  const workspaceId = activeWorkspace?.id ?? null;
+
+  React.useEffect(() => {
+    if (!isPrimaryOwner || !workspaceId) {
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/v1/workspaces/${workspaceId}/plan-usage`, {
+      credentials: "include",
+      cache: "no-store",
+    })
+      .then((r) => (r.ok ? r.json() : { data: null }))
+      .then((payload: { data?: TenantPlanUsageDTO | null }) => {
+        if (!cancelled && payload.data) {
+          setUsage({ workspaceId, data: payload.data });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isPrimaryOwner, workspaceId]);
+
+  const activeUsage =
+    isPrimaryOwner && workspaceId && usage?.workspaceId === workspaceId
+      ? usage.data
+      : null;
+
+  if (
+    !activeUsage ||
+    activeUsage.monetizationMode !== "FREEMIUM" ||
+    activeUsage.isCompFree ||
+    (!activeUsage.isExpiringSoon && !activeUsage.isExpired)
+  ) {
+    return null;
+  }
+
+  return (
+    <div className="print-hide border-b-[1.5px] border-border bg-amber-pop/90 px-4 py-2 text-[#141413]">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 text-xs font-extrabold">
+        <div className="flex items-center gap-2">
+          <AlertTriangle className="size-4 shrink-0" />
+          <span>
+            {activeUsage.isExpired
+              ? t("billing.expiredBanner")
+              : `${t("billing.expiringBannerPrefix")} ${activeUsage.daysRemaining ?? 0} ${t("billing.expiringBannerDays")}`}
+          </span>
+        </div>
+        <Link
+          href="/settings?tab=billing"
+          className="inline-flex min-h-8 items-center rounded-lg border border-[#141413] bg-white px-3 text-[11px] font-extrabold text-[#141413] hover:bg-mint"
+        >
+          {t("billing.renewNow")}
+        </Link>
+      </div>
+    </div>
+  );
+}
 
 interface NavItem {
   href: string;
@@ -843,6 +913,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
           <OfflineSyncBanner variant="mobile-strip" autoSync={false} />
+          <SubscriptionExpiryBanner />
         </header>
 
         {/* Page Content */}

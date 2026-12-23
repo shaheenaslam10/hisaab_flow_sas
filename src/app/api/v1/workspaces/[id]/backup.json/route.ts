@@ -3,6 +3,7 @@ import { ApiError, handleApiError } from "@/lib/api";
 import { writeAuditLog } from "@/lib/audit";
 import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { assertTenantFeature } from "@/lib/plan-limits";
 import { requireWorkspaceRole } from "@/lib/rbac";
 
 function slugifyName(name: string): string {
@@ -35,6 +36,7 @@ export async function GET(
         "Only a Primary Owner can download full workspace backups"
       );
     }
+    await assertTenantFeature(access.workspace.tenantId, "fullBackups");
 
     const [
       members,

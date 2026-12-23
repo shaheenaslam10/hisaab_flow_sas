@@ -8,6 +8,8 @@ import {
   Cloud,
   Copy,
   Cpu,
+  CreditCard,
+  Crown,
   Download,
   Edit3,
   HardDrive,
@@ -20,6 +22,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  UserPlus,
   Users,
 } from "lucide-react";
 import type {
@@ -43,8 +46,11 @@ import type { AndroidReleaseMetadata } from "@/lib/releases";
 import type { TemplateCategorySeed } from "@/lib/template-seeds";
 import type { WorkspaceModules } from "@/lib/workspace-modules";
 import { isAiEnabled } from "@/lib/features";
+import { formatPKR, formatShortDate } from "@/lib/ledger-types";
+import { CreateTenantDialog } from "@/components/admin/create-tenant-dialog";
+import { AdminBillingTab } from "@/components/admin/admin-billing-tab";
 
-type AdminTab = "tenants" | "templates";
+type AdminTab = "tenants" | "billing" | "templates";
 
 const PLAN_BADGE_STYLES: Record<TenantPlan, string> = {
   FREE: "bg-secondary text-foreground",
@@ -127,7 +133,14 @@ export function AdminConsole() {
     React.useState<AdminTenantSummary | null>(null);
   const [tenantPlan, setTenantPlan] = React.useState<TenantPlan>("FREE");
   const [tenantQuota, setTenantQuota] = React.useState("100");
+  const [tenantCompFree, setTenantCompFree] = React.useState(false);
+  const [tenantCompPlan, setTenantCompPlan] = React.useState<
+    "PRO" | "ENTERPRISE"
+  >("PRO");
+  const [tenantCompNote, setTenantCompNote] = React.useState("");
+  const [tenantCompExpires, setTenantCompExpires] = React.useState("");
   const [savingTenant, setSavingTenant] = React.useState(false);
+  const [createTenantOpen, setCreateTenantOpen] = React.useState(false);
 
   // Template create/edit dialog state
   const [templateDialogOpen, setTemplateDialogOpen] = React.useState(false);
@@ -204,6 +217,14 @@ export function AdminConsole() {
     setEditingTenant(tenant);
     setTenantPlan(tenant.plan);
     setTenantQuota(String(tenant.aiMonthlyQuota));
+    setTenantCompFree(tenant.isCompFree);
+    setTenantCompPlan(
+      tenant.compPlan === "ENTERPRISE" ? "ENTERPRISE" : "PRO"
+    );
+    setTenantCompNote(tenant.compNote ?? "");
+    setTenantCompExpires(
+      tenant.compExpiresAt ? tenant.compExpiresAt.slice(0, 10) : ""
+    );
     setErrorMsg(null);
   };
 
@@ -408,6 +429,24 @@ export function AdminConsole() {
           {overview ? (
             <span
               className={`bento-pill inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3.5 text-xs font-extrabold ${
+                overview.monetizationMode === "FREE_LAUNCH"
+                  ? "bg-mint text-[#141413]"
+                  : "bg-cobalt text-white"
+              }`}
+            >
+              <CreditCard className="size-4" />
+              <span>
+                Mode:{" "}
+                {overview.monetizationMode === "FREE_LAUNCH"
+                  ? "Free Launch"
+                  : "Freemium"}
+              </span>
+            </span>
+          ) : null}
+
+          {overview ? (
+            <span
+              className={`bento-pill inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3.5 text-xs font-extrabold ${
                 overview.storageDriver === "s3"
                   ? "bg-mint text-[#141413]"
                   : "bg-amber-soft text-[#141413]"
@@ -424,6 +463,15 @@ export function AdminConsole() {
               </span>
             </span>
           ) : null}
+
+          <button
+            type="button"
+            onClick={() => setCreateTenantOpen(true)}
+            className="bento-pill bento-press inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-cobalt px-4 text-xs font-extrabold text-white"
+          >
+            <UserPlus className="size-4" />
+            <span>Create Account</span>
+          </button>
 
           <button
             type="button"
@@ -515,6 +563,56 @@ export function AdminConsole() {
           </p>
         </div>
       </div>
+
+      {/* Subscription & VIP KPI Strip */}
+      {overview ? (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="bento-card bg-card p-3.5">
+            <span className="text-[11px] font-bold text-muted-foreground">
+              Active Paid
+            </span>
+            <p className="tabular-nums mt-1 font-display text-xl font-extrabold text-foreground">
+              {overview.kpis.activePaidCount}
+            </p>
+          </div>
+          <div className="bento-card bg-amber-soft/50 p-3.5">
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#141413]">
+              <Crown className="size-3.5 text-amber-pop" />
+              VIP Free
+            </span>
+            <p className="tabular-nums mt-1 font-display text-xl font-extrabold text-[#141413]">
+              {overview.kpis.vipCompCount}
+            </p>
+          </div>
+          <div className="bento-card bg-card p-3.5">
+            <span className="text-[11px] font-bold text-muted-foreground">
+              Pending Proofs
+            </span>
+            <p className="tabular-nums mt-1 font-display text-xl font-extrabold text-coral-strong">
+              {overview.kpis.pendingProofsCount}
+            </p>
+          </div>
+          <div className="bento-card bg-card p-3.5">
+            <span className="text-[11px] font-bold text-muted-foreground">
+              Expiring ≤7d
+            </span>
+            <p className="tabular-nums mt-1 font-display text-xl font-extrabold text-foreground">
+              {overview.kpis.expiringSoonCount}
+            </p>
+          </div>
+          <div className="bento-card col-span-2 bg-mint/35 p-3.5 sm:col-span-1">
+            <span className="text-[11px] font-bold text-[#141413]">
+              Approved Revenue
+            </span>
+            <p
+              dir="ltr"
+              className="tabular-nums mt-1 font-display text-lg font-extrabold text-[#141413]"
+            >
+              {formatPKR(overview.kpis.approvedRevenuePkr)}
+            </p>
+          </div>
+        </div>
+      ) : null}
 
       {/* Android APK Release Card */}
       <section className="bento-card space-y-4 bg-card p-5">
@@ -662,6 +760,22 @@ export function AdminConsole() {
           </button>
           <button
             type="button"
+            onClick={() => setTab("billing")}
+            className={`inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl px-4 font-display text-sm font-bold transition-colors ${
+              tab === "billing"
+                ? "border-[1.5px] border-border bg-card text-foreground shadow-[2px_2px_0px_var(--hf-shadow)]"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <span>Billing & Plans</span>
+            {(overview?.kpis.pendingProofsCount ?? 0) > 0 ? (
+              <span className="rounded-full bg-coral px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                {overview?.kpis.pendingProofsCount}
+              </span>
+            ) : null}
+          </button>
+          <button
+            type="button"
             onClick={() => setTab("templates")}
             className={`min-h-11 cursor-pointer rounded-xl px-4 font-display text-sm font-bold transition-colors ${
               tab === "templates"
@@ -684,7 +798,7 @@ export function AdminConsole() {
               className="min-h-11 w-full rounded-xl border-[1.5px] border-border bg-card ps-10 pe-3.5 text-sm text-foreground focus:outline-2 focus:outline-cobalt"
             />
           </div>
-        ) : (
+        ) : tab === "templates" ? (
           <button
             type="button"
             onClick={openNewTemplateDialog}
@@ -693,7 +807,7 @@ export function AdminConsole() {
             <Plus className="size-4" />
             <span>New Template</span>
           </button>
-        )}
+        ) : null}
       </div>
 
       {/* Tab 1: Tenants & Plans */}
@@ -734,12 +848,34 @@ export function AdminConsole() {
                         >
                           {tenant.plan}
                         </span>
+                        {tenant.isCompFree ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-border bg-amber-pop px-2.5 py-0.5 text-[11px] font-extrabold text-[#141413]">
+                            <Crown className="size-3" />
+                            <span>
+                              VIP FREE ({tenant.compPlan ?? "PRO"})
+                            </span>
+                          </span>
+                        ) : null}
+                        {tenant.currentPeriodEnd ? (
+                          <span className="rounded-full border border-border/35 bg-secondary px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+                            {tenant.subscriptionStatus} · Ends{" "}
+                            {formatShortDate(tenant.currentPeriodEnd)}
+                          </span>
+                        ) : null}
                         {tenant.isSuspended ? (
                           <span className="rounded-full border border-border bg-coral px-2.5 py-0.5 text-[11px] font-extrabold text-white">
                             Suspended
                           </span>
                         ) : null}
                       </div>
+                      {tenant.isCompFree && tenant.compNote ? (
+                        <p className="mt-1 text-[11px] font-bold text-amber-pop">
+                          VIP Note: {tenant.compNote}
+                          {tenant.compExpiresAt
+                            ? ` · Expires ${formatShortDate(tenant.compExpiresAt)}`
+                            : " · Lifetime"}
+                        </p>
+                      ) : null}
                       <p className="mt-1 text-xs text-muted-foreground">
                         Owner:{" "}
                         <strong className="text-foreground">
@@ -810,8 +946,14 @@ export function AdminConsole() {
             })
           )}
         </div>
+      ) : tab === "billing" ? (
+        <AdminBillingTab
+          onChanged={() => setRefreshTick((n) => n + 1)}
+          onBanner={(msg) => setBannerMsg(msg || null)}
+          onError={(msg) => setErrorMsg(msg || null)}
+        />
       ) : (
-        /* Tab 2: Industry Templates */
+        /* Tab 3: Industry Templates */
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {templates.map((tpl) => (
             <div key={tpl.id} className="bento-card flex flex-col bg-card p-5">
@@ -940,6 +1082,81 @@ export function AdminConsole() {
                 </p>
               </div>
 
+              {/* VIP / Comp Free Override */}
+              <div className="space-y-3 rounded-2xl border-[1.5px] border-border bg-amber-soft/45 p-3.5">
+                <label className="flex cursor-pointer items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 font-display text-xs font-extrabold text-foreground">
+                    <Crown className="size-4 text-amber-pop" />
+                    <span>VIP / Comp Free Access (Rs. 0)</span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={tenantCompFree}
+                    onChange={(e) => setTenantCompFree(e.target.checked)}
+                    className="size-5 accent-cobalt"
+                  />
+                </label>
+
+                {tenantCompFree ? (
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label
+                          htmlFor="edit-vip-plan"
+                          className="mb-1 block text-[11px] font-bold text-foreground"
+                        >
+                          VIP Tier
+                        </label>
+                        <select
+                          id="edit-vip-plan"
+                          value={tenantCompPlan}
+                          onChange={(e) =>
+                            setTenantCompPlan(
+                              e.target.value as "PRO" | "ENTERPRISE"
+                            )
+                          }
+                          className="min-h-10 w-full rounded-lg border border-border bg-card px-2 text-xs font-bold text-foreground"
+                        >
+                          <option value="PRO">PRO</option>
+                          <option value="ENTERPRISE">ENTERPRISE</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="edit-vip-expiry"
+                          className="mb-1 block text-[11px] font-bold text-foreground"
+                        >
+                          Expires (blank = Lifetime)
+                        </label>
+                        <input
+                          id="edit-vip-expiry"
+                          type="date"
+                          value={tenantCompExpires}
+                          onChange={(e) => setTenantCompExpires(e.target.value)}
+                          className="min-h-10 w-full rounded-lg border border-border bg-card px-2 text-xs text-foreground"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="edit-vip-note"
+                        className="mb-1 block text-[11px] font-bold text-foreground"
+                      >
+                        VIP Reason / Note
+                      </label>
+                      <input
+                        id="edit-vip-note"
+                        type="text"
+                        placeholder="e.g. Family / Founding Beta Shop"
+                        value={tenantCompNote}
+                        onChange={(e) => setTenantCompNote(e.target.value)}
+                        className="min-h-10 w-full rounded-lg border border-border bg-card px-2.5 text-xs text-foreground"
+                      />
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                 <button
                   type="button"
@@ -965,8 +1182,19 @@ export function AdminConsole() {
                       {
                         plan: tenantPlan,
                         aiMonthlyQuota: Math.max(0, Number(tenantQuota) || 0),
+                        isCompFree: tenantCompFree,
+                        compPlan: tenantCompFree ? tenantCompPlan : null,
+                        compNote: tenantCompFree
+                          ? tenantCompNote.trim() || null
+                          : null,
+                        compExpiresAt:
+                          tenantCompFree && tenantCompExpires
+                            ? new Date(
+                                `${tenantCompExpires}T23:59:59.000Z`
+                              ).toISOString()
+                            : null,
                       },
-                      `Saved plan & quota for "${editingTenant.name}"`
+                      `Saved plan & VIP settings for "${editingTenant.name}"`
                     )
                   }
                   className="bento-pill bento-press min-h-11 cursor-pointer rounded-xl bg-cobalt px-5 text-xs font-bold text-white"
@@ -978,6 +1206,17 @@ export function AdminConsole() {
           ) : null}
         </DialogContent>
       </Dialog>
+
+      {/* Direct Tenant / VIP Account Creator */}
+      <CreateTenantDialog
+        open={createTenantOpen}
+        onOpenChange={setCreateTenantOpen}
+        templates={templates}
+        onCreated={() => {
+          setBannerMsg("New customer account created");
+          setRefreshTick((n) => n + 1);
+        }}
+      />
 
       {/* Template Create/Edit Dialog */}
       <Dialog open={templateDialogOpen} onOpenChange={setTemplateDialogOpen}>

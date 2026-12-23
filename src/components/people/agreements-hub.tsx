@@ -1,11 +1,13 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import {
   Briefcase,
   Check,
   ClipboardPlus,
   Handshake,
+  Lock,
   Plus,
   Truck,
   Users,
@@ -40,6 +42,7 @@ import {
 } from "@/lib/ledger-types";
 import type { AgreementSummaryItem } from "@/lib/agreement-types";
 import type { AssetLeaseItem } from "@/lib/plan-types";
+import type { TenantPlanUsageDTO } from "@/lib/plan-limits";
 import type { UnitSummaryItem } from "@/lib/unit-types";
 
 type AgreementFilter = "ALL" | "WORKERS" | "DRIVERS" | "PARTNERS";
@@ -525,6 +528,7 @@ export function AgreementsHub() {
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
 
   const [newOpen, setNewOpen] = React.useState(false);
+  const [agreementsLocked, setAgreementsLocked] = React.useState(false);
   const [logAgreementId, setLogAgreementId] = React.useState<string | null>(null);
   const [settleAgreementId, setSettleAgreementId] = React.useState<
     string | null
@@ -532,6 +536,31 @@ export function AgreementsHub() {
 
   const workspaceId = activeWorkspace?.id ?? null;
   const fetchKey = workspaceId ? `${workspaceId}:${dataRevision}` : null;
+
+  React.useEffect(() => {
+    if (!workspaceId) return;
+    let cancelled = false;
+    fetch(`/api/v1/workspaces/${workspaceId}/plan-usage`, {
+      credentials: "include",
+      cache: "no-store",
+    })
+      .then((r) => (r.ok ? r.json() : { data: null }))
+      .then((payload: { data?: TenantPlanUsageDTO | null }) => {
+        if (cancelled) return;
+        const u = payload.data;
+        setAgreementsLocked(
+          Boolean(
+            u &&
+              u.monetizationMode === "FREEMIUM" &&
+              !u.featureFlags.agreementsAndFleet
+          )
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId, dataRevision]);
 
   React.useEffect(() => {
     if (!workspaceId || !fetchKey) return;
@@ -614,14 +643,27 @@ export function AgreementsHub() {
         </div>
 
         {canManage ? (
-          <button
-            type="button"
-            onClick={() => setNewOpen(true)}
-            className="bento-pill bento-press inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl bg-cobalt px-4 text-xs font-bold text-white hover:bg-cobalt/90"
-          >
-            <Plus className="size-4" />
-            <span>{t("agr.newBtn")}</span>
-          </button>
+          agreementsLocked ? (
+            <Link
+              href="/settings?tab=billing"
+              className="bento-pill bento-press inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-amber-pop/85 px-4 text-xs font-extrabold text-[#141413]"
+            >
+              <Lock className="size-3.5" />
+              <span>{t("agr.newBtn")}</span>
+              <span className="rounded-full border border-[#141413]/40 bg-white px-2 py-0.5 text-[10px] font-extrabold">
+                {t("billing.proBadge")}
+              </span>
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setNewOpen(true)}
+              className="bento-pill bento-press inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl bg-cobalt px-4 text-xs font-bold text-white hover:bg-cobalt/90"
+            >
+              <Plus className="size-4" />
+              <span>{t("agr.newBtn")}</span>
+            </button>
+          )
         ) : null}
       </div>
 

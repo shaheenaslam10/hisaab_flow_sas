@@ -13,6 +13,38 @@ enum TenantPlan {
   ENTERPRISE
 }
 
+enum MonetizationMode {
+  FREE_LAUNCH
+  FREEMIUM
+}
+
+enum SubscriptionStatus {
+  FREE
+  TRIAL
+  ACTIVE
+  PAST_DUE
+  EXPIRED
+}
+
+enum BillingCycle {
+  MONTHLY
+  YEARLY
+}
+
+enum PaymentMethod {
+  JAZZCASH
+  EASYPAISA
+  BANK_TRANSFER
+  CASH
+  MANUAL_ADMIN
+}
+
+enum SubscriptionPaymentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 enum WorkspaceType {
   BUSINESS
   BRANCH
@@ -225,6 +257,7 @@ model User {
   createdInvites       WorkspaceInvite[] @relation("InviteCreator")
   acceptedInvites      WorkspaceInvite[] @relation("InviteAcceptor")
   createdInvoices      SalesInvoice[]    @relation("InvoiceCreator")
+  submittedPayments    SubscriptionPayment[] @relation("PaymentSubmitter")
 }
 
 model Session {
@@ -242,21 +275,32 @@ model Session {
 }
 
 model Tenant {
-  id             String     @id @default(cuid())
-  name           String
-  plan           TenantPlan @default(FREE)
-  ownerUserId    String
-  isSuspended    Boolean    @default(false)
-  aiMonthlyQuota Int        @default(100)
-  aiCallsUsed    Int        @default(0)
-  aiQuotaResetAt DateTime   @default(now())
-  createdAt      DateTime   @default(now())
-  updatedAt      DateTime   @updatedAt
-  deletedAt      DateTime?
+  id                 String             @id @default(cuid())
+  name               String
+  plan               TenantPlan         @default(FREE)
+  ownerUserId        String
+  isSuspended        Boolean            @default(false)
+  aiMonthlyQuota     Int                @default(100)
+  aiCallsUsed        Int                @default(0)
+  aiQuotaResetAt     DateTime           @default(now())
+  subscriptionStatus SubscriptionStatus @default(FREE)
+  billingCycle       BillingCycle?
+  currentPeriodStart DateTime?
+  currentPeriodEnd   DateTime?
+  graceEndsAt        DateTime?
+  trialEndsAt        DateTime?
+  isCompFree         Boolean            @default(false)
+  compPlan           TenantPlan?
+  compNote           String?            @db.Text
+  compExpiresAt      DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  deletedAt          DateTime?
 
-  owner      User        @relation("TenantOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
-  workspaces Workspace[]
-  auditLogs  AuditLog[]
+  owner                User                  @relation("TenantOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  workspaces           Workspace[]
+  auditLogs            AuditLog[]
+  subscriptionPayments SubscriptionPayment[]
 
   @@index([ownerUserId])
 }
@@ -856,16 +900,78 @@ model SalesInvoiceItem {
 }
 
 model PlatformAdmin {
-  id           String @id @default(cuid())
-  email        String @unique
-  name         String
-  passwordHash String
-  active       Boolean @default(true)
-  failures     Int @default(0)
-  lockedUntil  DateTime?
-  createdAt    DateTime @default(now())
-  sessions     PlatformSession[]
-  actions      PlatformAudit[]
+  id               String @id @default(cuid())
+  email            String @unique
+  name             String
+  passwordHash     String
+  active           Boolean @default(true)
+  failures         Int @default(0)
+  lockedUntil      DateTime?
+  createdAt        DateTime @default(now())
+  sessions         PlatformSession[]
+  actions          PlatformAudit[]
+  reviewedPayments SubscriptionPayment[] @relation("PaymentReviewer")
+}
+
+model PlatformBillingConfig {
+  id               String           @id @default("default")
+  monetizationMode MonetizationMode @default(FREE_LAUNCH)
+  trialDays        Int              @default(14)
+  graceDays        Int              @default(7)
+  jazzcashTitle    String?
+  jazzcashNumber   String?
+  easypaisaTitle   String?
+  easypaisaNumber  String?
+  bankName         String?
+  bankTitle        String?
+  bankIban         String?
+  supportWhatsapp  String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+}
+
+model PlanConfig {
+  id              String     @id @default(cuid())
+  plan            TenantPlan @unique
+  displayName     String
+  displayNameUr   String
+  monthlyPricePkr Decimal    @default(0) @db.Decimal(12, 2)
+  yearlyPricePkr  Decimal    @default(0) @db.Decimal(12, 2)
+  maxWorkspaces   Int
+  maxMembers      Int
+  featureFlags    Json?
+  isActive        Boolean    @default(true)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+}
+
+model SubscriptionPayment {
+  id                String                    @id @default(cuid())
+  tenantId          String
+  requestedPlan     TenantPlan
+  billingCycle      BillingCycle
+  amountPkr         Decimal                   @db.Decimal(12, 2)
+  paymentMethod     PaymentMethod
+  transactionRef    String
+  proofImagePath    String?                   @db.Text
+  status            SubscriptionPaymentStatus @default(PENDING)
+  submittedByUserId String
+  reviewedByAdminId String?
+  reviewedAt        DateTime?
+  reviewNote        String?                   @db.Text
+  periodStart       DateTime?
+  periodEnd         DateTime?
+  receiptNumber     String?                   @unique
+  createdAt         DateTime                  @default(now())
+  updatedAt         DateTime                  @updatedAt
+
+  tenant          Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  submittedBy     User           @relation("PaymentSubmitter", fields: [submittedByUserId], references: [id], onDelete: Restrict)
+  reviewedByAdmin PlatformAdmin? @relation("PaymentReviewer", fields: [reviewedByAdminId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, status])
+  @@index([status, createdAt])
+  @@index([transactionRef])
 }
 
 model PlatformSession {

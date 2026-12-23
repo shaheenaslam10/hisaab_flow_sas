@@ -38,6 +38,13 @@ async function runSmokeChecks() {
     { isAiEnabled },
     { getPktMonthWindow, getPktStartOfDay, formatPktDateIso, formatPktDateCompact },
     { checkRateLimit, resetRateLimitKey },
+    {
+      DEFAULT_PLAN_CONFIGS,
+      resolveEffectivePlan,
+      calculateSubscriptionPeriod,
+      defaultSpaceNameForTemplate,
+      detectSpaceNameMismatch,
+    },
   ] = await Promise.all([
     import("../src/generated/prisma/client"),
     import("../src/lib/rbac"),
@@ -60,6 +67,7 @@ async function runSmokeChecks() {
     import("../src/lib/features"),
     import("../src/lib/pkt-time"),
     import("../src/lib/rate-limit"),
+    import("../src/lib/billing-helpers"),
   ]);
 
   let passed = 0;
@@ -810,6 +818,161 @@ async function runSmokeChecks() {
     assert.equal(formatPktDateIso("2026-12-22T19:30:00.000Z"), "2026-12-23");
     assert.equal(formatPktDateCompact("2026-12-31T20:30:00.000Z"), "01 Jan 2027");
     assert.equal(formatPktDateCompact("2026-12-22T19:30:00.000Z"), "23 Dec 2026");
+  });
+
+  // 16. Sprint 16: Freemium / Free-Launch Effective Plan Resolver, Period Math & Registration Helpers
+  check("resolveEffectivePlan handles FREE_LAUNCH, VIP_COMP, ACTIVE, GRACE, TRIAL, FREE & EXPIRED", () => {
+    const now = new Date("2026-12-23T10:00:00.000Z");
+    const baseTenant = {
+      plan: "FREE" as const,
+      subscriptionStatus: "FREE" as const,
+      billingCycle: null,
+      currentPeriodStart: null,
+      currentPeriodEnd: null,
+      graceEndsAt: null,
+      trialEndsAt: null,
+      isCompFree: false,
+      compPlan: null,
+      compNote: null,
+      compExpiresAt: null,
+    };
+
+    // 1) FREE_LAUNCH unlocks everything regardless of stored FREE plan
+    const freeLaunch = resolveEffectivePlan(
+      baseTenant,
+      { monetizationMode: "FREE_LAUNCH" },
+      DEFAULT_PLAN_CONFIGS,
+      now
+    );
+    assert.equal(freeLaunch.accessSource, "FREE_LAUNCH");
+    assert.equal(freeLaunch.featureFlags.multiItemInvoices, true);
+    assert.equal(freeLaunch.featureFlags.agreementsAndFleet, true);
+    assert.equal(freeLaunch.featureFlags.fullBackups, true);
+    assert.ok(freeLaunch.maxWorkspaces >= 10);
+
+    // 2) FREEMIUM + FREE enforces soft caps & paid flags
+    const freemiumFree = resolveEffectivePlan(
+      baseTenant,
+      { monetizationMode: "FREEMIUM" },
+      DEFAULT_PLAN_CONFIGS,
+      now
+    );
+    assert.equal(freemiumFree.accessSource, "FREE");
+    assert.equal(freemiumFree.effectivePlan, "FREE");
+    assert.equal(freemiumFree.maxWorkspaces, 2);
+    assert.equal(freemiumFree.featureFlags.multiItemInvoices, false);
+    assert.equal(freemiumFree.featureFlags.fullBackups, false);
+    assert.equal(freemiumFree.featureFlags.csvExport, true);
+
+    // 3) FREEMIUM + VIP_COMP (Lifetime) stays unlocked at PRO/ENTERPRISE
+    const vip = resolveEffectivePlan(
+      { ...baseTenant, isCompFree: true, compPlan: "ENTERPRISE", compNote: "Family" },
+      { monetizationMode: "FREEMIUM" },
+      DEFAULT_PLAN_CONFIGS,
+      now
+    );
+    assert.equal(vip.accessSource, "VIP_COMP");
+    assert.equal(vip.effectivePlan, "ENTERPRISE");
+    assert.equal(vip.isCompFree, true);
+    assert.equal(vip.featureFlags.multiItemInvoices, true);
+
+    // 4) FREEMIUM + ACTIVE Paid (expiring within 7 days flags isExpiringSoon)
+    const activePaid = resolveEffectivePlan(
+      {
+        ...baseTenant,
+        plan: "PRO",
+        subscriptionStatus: "ACTIVE",
+        currentPeriodEnd: new Date("2026-12-28T10:00:00.000Z"),
+      },
+      { monetizationMode: "FREEMIUM" },
+      DEFAULT_PLAN_CONFIGS,
+      now
+    );
+    assert.equal(activePaid.accessSource, "ACTIVE");
+    assert.equal(activePaid.effectivePlan, "PRO");
+    assert.equal(activePaid.isExpiringSoon, true);
+    assert.equal(activePaid.daysRemaining, 5);
+
+    // 5) FREEMIUM + GRACE window keeps PRO unlocked with expiring banner
+    const grace = resolveEffectivePlan(
+      {
+        ...baseTenant,
+        plan: "PRO",
+        subscriptionStatus: "PAST_DUE",
+        currentPeriodEnd: new Date("2026-12-20T10:00:00.000Z"),
+        graceEndsAt: new Date("2026-12-27T10:00:00.000Z"),
+      },
+      { monetizationMode: "FREEMIUM" },
+      DEFAULT_PLAN_CONFIGS,
+      now
+    );
+    assert.equal(grace.accessSource, "GRACE");
+    assert.equal(grace.effectivePlan, "PRO");
+    assert.equal(grace.isExpiringSoon, true);
+
+    // 6) FREEMIUM + Active TRIAL grants PRO
+    const trial = resolveEffectivePlan(
+      {
+        ...baseTenant,
+        subscriptionStatus: "TRIAL",
+        trialEndsAt: new Date("2027-01-02T10:00:00.000Z"),
+      },
+      { monetizationMode: "FREEMIUM" },
+      DEFAULT_PLAN_CONFIGS,
+      now
+    );
+    assert.equal(trial.accessSource, "TRIAL");
+    assert.equal(trial.effectivePlan, "PRO");
+
+    // 7) FREEMIUM + EXPIRED soft-locks back to FREE
+    const expired = resolveEffectivePlan(
+      {
+        ...baseTenant,
+        plan: "PRO",
+        subscriptionStatus: "ACTIVE",
+        currentPeriodEnd: new Date("2026-12-01T10:00:00.000Z"),
+        graceEndsAt: new Date("2026-12-08T10:00:00.000Z"),
+      },
+      { monetizationMode: "FREEMIUM" },
+      DEFAULT_PLAN_CONFIGS,
+      now
+    );
+    assert.equal(expired.accessSource, "EXPIRED");
+    assert.equal(expired.effectivePlan, "FREE");
+    assert.equal(expired.isExpired, true);
+    assert.equal(expired.featureFlags.multiItemInvoices, false);
+  });
+
+  check("calculateSubscriptionPeriod extends early renewals & handles monthly/yearly + grace", () => {
+    const now = new Date("2026-12-23T00:00:00.000Z");
+    const freshMonthly = calculateSubscriptionPeriod({
+      currentPeriodEnd: null,
+      billingCycle: "MONTHLY",
+      graceDays: 7,
+      now,
+    });
+    assert.equal(freshMonthly.periodStart.toISOString().slice(0, 10), "2026-12-23");
+    assert.equal(freshMonthly.periodEnd.toISOString().slice(0, 10), "2027-01-22");
+    assert.equal(freshMonthly.graceEndsAt.toISOString().slice(0, 10), "2027-01-29");
+
+    const earlyYearly = calculateSubscriptionPeriod({
+      currentPeriodEnd: new Date("2027-01-10T00:00:00.000Z"),
+      billingCycle: "YEARLY",
+      graceDays: 5,
+      now,
+    });
+    assert.equal(earlyYearly.periodStart.toISOString().slice(0, 10), "2027-01-10");
+    assert.equal(earlyYearly.periodEnd.toISOString().slice(0, 10), "2028-01-10");
+    assert.equal(earlyYearly.graceEndsAt.toISOString().slice(0, 10), "2028-01-15");
+  });
+
+  check("defaultSpaceNameForTemplate & detectSpaceNameMismatch flag Business/Home mismatches cleanly", () => {
+    assert.equal(defaultSpaceNameForTemplate("FURNITURE_SHOP"), "Main Furniture Shop");
+    assert.equal(defaultSpaceNameForTemplate("HOME_HOUSEHOLD"), "Family Home");
+    assert.equal(detectSpaceNameMismatch("BUSINESS", "My Home"), "BUSINESS_NAMED_HOME");
+    assert.equal(detectSpaceNameMismatch("HOME", "Furniture Shop"), "HOME_NAMED_BUSINESS");
+    assert.equal(detectSpaceNameMismatch("BUSINESS", "Mashallah Furniture B1"), null);
+    assert.equal(detectSpaceNameMismatch("HOME", "Khan Family Home"), null);
   });
 
   console.log(`\nAll ${passed} smoke checks passed cleanly!`);

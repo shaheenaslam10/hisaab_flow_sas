@@ -928,6 +928,79 @@ export const EN_DICTIONARY = {
   "inv.confirmVoidBtn": "Confirm Void",
   "inv.voiding": "Voiding...",
   "inv.voidedBadge": "VOIDED",
+
+  // Sprint 16: Multi-Select Registration, Free-Launch / Freemium & VIP Billing
+  "reg.accountGroupName": "Account / Group Name",
+  "reg.accountGroupHelper":
+    "Your overall account or family name — e.g., Aslam Group or Khan Family",
+  "reg.accountGroupPlaceholder": "e.g. Aslam Group or Khan Family",
+  "reg.minPassword8": "Minimum 8 characters",
+  "reg.chooseSpacesTitle": "Choose Your Starter Spaces (Select 1 or More)",
+  "reg.chooseSpacesSub":
+    "Pick each business, godown, home budget, or personal wallet you want ready right away.",
+  "reg.spaceNameLabel": "Space Name",
+  "reg.mismatchBusinessHome":
+    "Tip: This is a Business space — if this is for household bills, check the Home & Household card instead.",
+  "reg.mismatchHomeBusiness":
+    "Tip: This is a Home/Personal space — if this is for a shop or showroom, check a Business card instead.",
+  "reg.earlyAccessBadge": "Early Access — Free",
+  "reg.selectPlanTitle": "Choose Your Plan",
+  "reg.startTrialLabel": "Start free trial",
+  "reg.freeIncludesTwo": "Free includes up to 2 spaces (e.g., 1 Shop + 1 Home).",
+  "reg.selectAtLeastOne": "Select at least one starter workspace to continue.",
+  "reg.passwordMin8Err": "Password must be at least 8 characters.",
+  "reg.planLimitHint": "Selecting more than 2 spaces requires Pro or a free trial.",
+
+  "billing.tabTitle": "Plan & Billing",
+  "billing.earlyAccessTitle": "Early Access — Free",
+  "billing.earlyAccessDesc":
+    "All features are unlocked free during Early Access. Manage your shops, partners, workers, and home budgets without limits.",
+  "billing.vipBadge": "VIP Free Access",
+  "billing.vipLifetime": "Lifetime Free",
+  "billing.vipUntilPrefix": "Complimentary until",
+  "billing.vipDesc":
+    "Your account has complimentary full access granted by the platform owner.",
+  "billing.monthly": "Monthly",
+  "billing.yearly": "Yearly",
+  "billing.perMonth": "/ month",
+  "billing.perYear": "/ year",
+  "billing.currentPlan": "Current Plan",
+  "billing.upgradeRenewBtn": "Upgrade / Renew",
+  "billing.submitProofTitle": "Submit Payment Proof",
+  "billing.submitProofDesc":
+    "Send your subscription fee via JazzCash, EasyPaisa, or Bank Transfer and enter the Transaction ID (TID) below.",
+  "billing.paymentAccounts": "Official Payment Accounts",
+  "billing.noAccountsYet":
+    "Payment account details have not been configured yet. Contact support on WhatsApp.",
+  "billing.methodLabel": "Payment Method",
+  "billing.tidLabel": "Transaction ID (TID / Reference)",
+  "billing.tidPlaceholder": "e.g. JC-83920194 or IBFT-44521",
+  "billing.proofScreenshot": "Payment Screenshot (optional, auto WebP)",
+  "billing.submitPaymentBtn": "Submit for Approval",
+  "billing.submitting": "Submitting...",
+  "billing.submittedSuccess":
+    "Payment proof submitted! Your plan will activate as soon as verified.",
+  "billing.historyTitle": "Payment History & Receipts",
+  "billing.noPayments": "No subscription payments submitted yet.",
+  "billing.viewReceipt": "Receipt",
+  "billing.printReceipt": "Print / Save PDF",
+  "billing.proBadge": "Pro",
+  "billing.upgradeRequired": "Pro plan feature — upgrade in Settings → Plan & Billing",
+  "billing.expiringBannerPrefix": "Your subscription expires in",
+  "billing.expiringBannerDays": "day(s). Renew in Settings → Plan & Billing.",
+  "billing.expiredBanner":
+    "Your paid plan has expired — you are on Free mode (all data stays readable). Renew in Settings → Plan & Billing.",
+  "billing.renewNow": "Renew",
+  "billing.statusPending": "Pending Review",
+  "billing.statusApproved": "Approved",
+  "billing.statusRejected": "Rejected",
+  "billing.spacesUsed": "Spaces",
+  "billing.membersUsed": "Members",
+  "billing.statusTrial": "Trial Active",
+  "billing.statusActive": "Active",
+  "billing.statusGrace": "Grace Period",
+  "billing.statusExpired": "Expired",
+  "billing.statusFree": "Free",
 } as const;
 
 export type I18nKey = keyof typeof EN_DICTIONARY;
@@ -1826,6 +1899,79 @@ export const UR_DICTIONARY: Record<I18nKey, string> = {
   "inv.confirmVoidBtn": "منسوخی کی تصدیق",
   "inv.voiding": "منسوخ ہو رہا ہے...",
   "inv.voidedBadge": "منسوخ شدہ",
+
+  // Sprint 16: Multi-Select Registration, Free-Launch / Freemium & VIP Billing
+  "reg.accountGroupName": "اکاؤنٹ / گروپ کا نام",
+  "reg.accountGroupHelper":
+    "آپ کا مجموعی اکاؤنٹ یا خاندان کا نام — مثلاً اسلم گروپ یا خان فیملی",
+  "reg.accountGroupPlaceholder": "مثلاً اسلم گروپ یا خان فیملی",
+  "reg.minPassword8": "کم از کم 8 حروف",
+  "reg.chooseSpacesTitle": "اپنے ابتدائی اسپیسز منتخب کریں (1 یا زیادہ)",
+  "reg.chooseSpacesSub":
+    "جو کاروبار، گودام، گھریلو بجٹ یا ذاتی والٹ آپ ابھی تیار چاہتے ہیں ان پر ٹک لگائیں۔",
+  "reg.spaceNameLabel": "اسپیس کا نام",
+  "reg.mismatchBusinessHome":
+    "مشورہ: یہ کاروباری اسپیس ہے — اگر یہ گھریلو اخراجات کے لیے ہے تو گھر اور گھریلو کارڈ منتخب کریں۔",
+  "reg.mismatchHomeBusiness":
+    "مشورہ: یہ گھر/ذاتی اسپیس ہے — اگر یہ دکان یا شوروم کے لیے ہے تو کاروباری کارڈ منتخب کریں۔",
+  "reg.earlyAccessBadge": "ابتدائی رسائی — مفت",
+  "reg.selectPlanTitle": "اپنا پلان منتخب کریں",
+  "reg.startTrialLabel": "مفت آزمائش شروع کریں",
+  "reg.freeIncludesTwo": "مفت پلان میں 2 اسپیسز شامل ہیں (مثلاً 1 دکان + 1 گھر)۔",
+  "reg.selectAtLeastOne": "جاری رکھنے کے لیے کم از کم ایک اسپیس منتخب کریں۔",
+  "reg.passwordMin8Err": "پاس ورڈ کم از کم 8 حروف کا ہونا ضروری ہے۔",
+  "reg.planLimitHint": "2 سے زیادہ اسپیسز کے لیے پرو پلان یا مفت آزمائش درکار ہے۔",
+
+  "billing.tabTitle": "پلان اور بلنگ",
+  "billing.earlyAccessTitle": "ابتدائی رسائی — مفت",
+  "billing.earlyAccessDesc":
+    "ابتدائی رسائی کے دوران تمام فیچرز بالکل مفت کھلے ہیں۔ اپنی دکان، پارٹنرز، کاریگر اور گھر کا حساب بے فکر ہو کر چلائیں۔",
+  "billing.vipBadge": "VIP مفت رسائی",
+  "billing.vipLifetime": "تاحیات مفت",
+  "billing.vipUntilPrefix": "مفت رسائی کی مدت تا",
+  "billing.vipDesc":
+    "آپ کے اکاؤنٹ کو پلیٹ فارم ایڈمن کی جانب سے خصوصی مفت رسائی حاصل ہے۔",
+  "billing.monthly": "ماہانہ",
+  "billing.yearly": "سالانہ",
+  "billing.perMonth": "/ ماہ",
+  "billing.perYear": "/ سال",
+  "billing.currentPlan": "موجودہ پلان",
+  "billing.upgradeRenewBtn": "اپ گریڈ / تجدید",
+  "billing.submitProofTitle": "ادائیگی کا ثبوت جمع کروائیں",
+  "billing.submitProofDesc":
+    "جاز کیش، ایزی پیسہ یا بینک ٹرانسفر کے ذریعے فیس بھیجیں اور نیچے ٹرانزیکشن آئی ڈی (TID) درج کریں۔",
+  "billing.paymentAccounts": "آفیشل ادائیگی اکاؤنٹس",
+  "billing.noAccountsYet":
+    "ادائیگی اکاؤنٹ کی تفصیلات ابھی سیٹ نہیں ہوئیں۔ واٹس ایپ سپورٹ پر رابطہ کریں۔",
+  "billing.methodLabel": "ادائیگی کا طریقہ",
+  "billing.tidLabel": "ٹرانزیکشن آئی ڈی (TID / حوالہ نمبر)",
+  "billing.tidPlaceholder": "مثلاً JC-83920194 یا IBFT-44521",
+  "billing.proofScreenshot": "ادائیگی کا اسکرین شاٹ (اختیاری)",
+  "billing.submitPaymentBtn": "تصدیق کے لیے بھیجیں",
+  "billing.submitting": "بھیجا جا رہا ہے...",
+  "billing.submittedSuccess":
+    "ادائیگی کا ثبوت موصول ہو گیا! تصدیق ہوتے ہی آپ کا پلان فعال ہو جائے گا۔",
+  "billing.historyTitle": "ادائیگیوں کی تاریخ اور رسیدیں",
+  "billing.noPayments": "ابھی کوئی سبسکرپشن ادائیگی درج نہیں ہوئی۔",
+  "billing.viewReceipt": "رسید",
+  "billing.printReceipt": "پرنٹ / PDF محفوظ کریں",
+  "billing.proBadge": "پرو",
+  "billing.upgradeRequired": "پرو پلان فیچر — سیٹنگز → پلان اور بلنگ سے اپ گریڈ کریں",
+  "billing.expiringBannerPrefix": "آپ کا پلان ختم ہونے میں",
+  "billing.expiringBannerDays": "دن باقی ہیں۔ سیٹنگز → پلان اور بلنگ میں تجدید کریں۔",
+  "billing.expiredBanner":
+    "آپ کا پیڈ پلان ختم ہو چکا — آپ مفت موڈ میں ہیں (پرانا تمام ڈیٹا محفوظ و قابلِ مطالعہ ہے)۔",
+  "billing.renewNow": "تجدید کریں",
+  "billing.statusPending": "تصدیق کے منتظر",
+  "billing.statusApproved": "منظور شدہ",
+  "billing.statusRejected": "مسترد",
+  "billing.spacesUsed": "اسپیسز",
+  "billing.membersUsed": "اراکین",
+  "billing.statusTrial": "آزمائشی مدت جاری",
+  "billing.statusActive": "فعال",
+  "billing.statusGrace": "رعایتی مدت",
+  "billing.statusExpired": "مدت ختم",
+  "billing.statusFree": "مفت",
 };
 
 export const DICTIONARIES: Record<AppLocale, Record<I18nKey, string>> = {
