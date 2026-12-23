@@ -99,7 +99,10 @@ export interface TransactionDTO {
   lines: TransactionLineDTO[];
 }
 
-export function toDecimal(value: string | number | Prisma.Decimal): Prisma.Decimal {
+export function toDecimal(
+  value: string | number | Prisma.Decimal,
+  maxDecimalPlaces = 2
+): Prisma.Decimal {
   try {
     const dec = new Prisma.Decimal(value);
     if (!dec.isFinite()) {
@@ -112,11 +115,24 @@ export function toDecimal(value: string | number | Prisma.Decimal): Prisma.Decim
         "Amount exceeds maximum allowed ledger precision"
       );
     }
+    if (dec.decimalPlaces() > maxDecimalPlaces) {
+      throw new ApiError(
+        400,
+        "INVALID_PRECISION",
+        `Amount can have at most ${maxDecimalPlaces} decimal places`
+      );
+    }
     return dec;
   } catch (err) {
     if (err instanceof ApiError) throw err;
     throw new ApiError(400, "INVALID_AMOUNT", "Invalid monetary amount");
   }
+}
+
+export function toQuantityDecimal(
+  value: string | number | Prisma.Decimal
+): Prisma.Decimal {
+  return toDecimal(value, 3);
 }
 
 export function validateTransactionBalance(
@@ -609,6 +625,14 @@ export async function validateTransactionLines(
   }
 
   if (partyIds.size > 0) {
+    if (access.isCustodianScoped) {
+      throw new ApiError(
+        403,
+        "FORBIDDEN",
+        "Custodians cannot post direct party entries; submit a Custodian Request for owner approval"
+      );
+    }
+
     const parties = await db.party.findMany({
       where: {
         id: { in: Array.from(partyIds) },
@@ -854,10 +878,86 @@ export async function voidAndReverseTransaction(
       );
     }
 
+    // Check if this tx is linked to an approved/settled WorkLog before mutating
+    const linkedWorkLog = await tx.workLog.findFirst({
+      where: {
+        workspaceId: existing.workspaceId,
+        approvalTransactionId: existing.id,
+      },
+      select: {
+        id: true,
+        status: true,
+        settlementId: true,
+        linkedUnitCostId: true,
+      },
+    });
+    if (
+      linkedWorkLog &&
+      (linkedWorkLog.status === "SETTLED" || linkedWorkLog.settlementId !== null)
+    ) {
+      throw new ApiError(
+        400,
+        "SETTLED_WORKLOG_VOID_BLOCKED",
+        "Void the linked Settlement transaction first before reversing this approved work log"
+      );
+    }
+
+    // Check if this tx is linked to a Settlement (un-settle its work logs cleanly)
+    const linkedSettlement = await tx.settlement.findFirst({
+      where: {
+        workspaceId: existing.workspaceId,
+        transactionId: existing.id,
+      },
+      select: { id: true, agreementId: true },
+    });
+
     const voided = await tx.transaction.update({
       where: { id: existing.id },
       data: { status: "VOIDED" },
       include: TRANSACTION_INCLUDE,
+    });
+
+    if (linkedSettlement) {
+      await tx.workLog.updateMany({
+        where: {
+          workspaceId: existing.workspaceId,
+          settlementId: linkedSettlement.id,
+        },
+        data: {
+          status: "APPROVED",
+          settlementId: null,
+        },
+      });
+      await tx.settlement.delete({ where: { id: linkedSettlement.id } });
+    }
+
+    if (linkedWorkLog) {
+      await tx.workLog.update({
+        where: { id: linkedWorkLog.id },
+        data: {
+          status: "REJECTED",
+          rejectionReason:
+            reason?.trim() || "Approval transaction voided in ledger",
+          approvalTransactionId: null,
+          linkedUnitCostId: null,
+        },
+      });
+      if (linkedWorkLog.linkedUnitCostId) {
+        await tx.unitCost.deleteMany({
+          where: {
+            id: linkedWorkLog.linkedUnitCostId,
+            workspaceId: existing.workspaceId,
+          },
+        });
+      }
+    }
+
+    // Clean up any direct UnitCost linked to this voided expense transaction
+    await tx.unitCost.deleteMany({
+      where: {
+        workspaceId: existing.workspaceId,
+        transactionId: existing.id,
+      },
     });
 
     const reversal = await tx.transaction.create({

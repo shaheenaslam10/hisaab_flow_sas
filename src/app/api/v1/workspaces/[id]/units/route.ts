@@ -9,7 +9,7 @@ import { ApiError, apiSuccess, handleApiError } from "@/lib/api";
 import { writeAuditLog } from "@/lib/audit";
 import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { toDecimal } from "@/lib/ledger";
+import { toDecimal, toQuantityDecimal } from "@/lib/ledger";
 import { requireWorkspaceRole } from "@/lib/rbac";
 import {
   addUnitCostInTx,
@@ -147,20 +147,54 @@ export async function POST(
     const input = createUnitSchema.parse(rawBody);
 
     const quantity =
-      input.quantity !== undefined ? toDecimal(input.quantity) : toDecimal(1);
+      input.quantity !== undefined
+        ? toQuantityDecimal(input.quantity)
+        : toQuantityDecimal(1);
     if (quantity.lessThanOrEqualTo(0)) {
       throw new ApiError(400, "INVALID_QUANTITY", "Quantity must be greater than 0");
     }
 
     const lowStockThreshold =
       input.lowStockThreshold !== undefined && input.lowStockThreshold !== null
-        ? toDecimal(input.lowStockThreshold)
+        ? toQuantityDecimal(input.lowStockThreshold)
         : null;
+    if (lowStockThreshold !== null && lowStockThreshold.lessThan(0)) {
+      throw new ApiError(400, "INVALID_QUANTITY", "Low stock threshold cannot be negative");
+    }
 
     const expectedSalePrice =
       input.expectedSalePrice !== undefined && input.expectedSalePrice !== null
         ? toDecimal(input.expectedSalePrice)
         : null;
+    if (expectedSalePrice !== null && expectedSalePrice.lessThan(0)) {
+      throw new ApiError(400, "INVALID_AMOUNT", "Expected sale price cannot be negative");
+    }
+
+    // Validate referenced parties belong to this workspace (prevents cross-tenant Mixed-ID injection)
+    const referencedPartyIds = Array.from(
+      new Set(
+        [input.supplierPartyId, input.customerPartyId].filter(
+          (id): id is string => Boolean(id)
+        )
+      )
+    );
+    if (referencedPartyIds.length > 0) {
+      const validParties = await db.party.findMany({
+        where: {
+          id: { in: referencedPartyIds },
+          workspaceId,
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      if (validParties.length !== referencedPartyIds.length) {
+        throw new ApiError(
+          400,
+          "PARTY_NOT_FOUND",
+          "Selected supplier or customer party does not belong to this workspace"
+        );
+      }
+    }
 
     const defaultStatus: UnitStatus =
       input.status ??

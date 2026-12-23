@@ -24,11 +24,18 @@ import type {
 
 const ZERO = new Prisma.Decimal(0);
 
+export function isSyntheticCogsAdjustment(label: string): boolean {
+  return (
+    label.startsWith("COGS allocated (") ||
+    label.startsWith("COGS restored (")
+  );
+}
+
 export const UNIT_SUMMARY_INCLUDE = {
   supplierParty: { select: { id: true, name: true } },
   customerParty: { select: { id: true, name: true } },
   costs: {
-    select: { amount: true },
+    select: { amount: true, label: true },
   },
 } satisfies Prisma.UnitInclude;
 
@@ -93,14 +100,23 @@ export function serializeUnitSummary(
   let grossCostDec = ZERO;
   let allocatedCogsDec = ZERO;
   let remainingCostDec = ZERO;
+  let realCostLayerCount = 0;
 
   for (const cost of unit.costs) {
     remainingCostDec = remainingCostDec.plus(cost.amount);
-    if (cost.amount.greaterThan(ZERO)) {
-      grossCostDec = grossCostDec.plus(cost.amount);
-    } else if (cost.amount.lessThan(ZERO)) {
+    if (cost.label.startsWith("COGS allocated (")) {
       allocatedCogsDec = allocatedCogsDec.plus(cost.amount.abs());
+    } else if (cost.label.startsWith("COGS restored (")) {
+      allocatedCogsDec = allocatedCogsDec.minus(cost.amount.abs());
+    } else {
+      grossCostDec = grossCostDec.plus(cost.amount);
+      if (cost.amount.greaterThan(ZERO)) {
+        realCostLayerCount += 1;
+      }
     }
+  }
+  if (allocatedCogsDec.lessThan(ZERO)) {
+    allocatedCogsDec = ZERO;
   }
 
   const displayCostDec =
@@ -145,7 +161,7 @@ export function serializeUnitSummary(
       ? formatDecimal(unit.actualSalePrice)
       : null,
     soldAt: unit.soldAt ? unit.soldAt.toISOString() : null,
-    costLayerCount: unit.costs.filter((c) => c.amount.greaterThan(ZERO)).length,
+    costLayerCount: realCostLayerCount,
     totalCost: canViewProfit ? formatDecimal(displayCostDec) : null,
     expectedMargin:
       canViewProfit && expectedMarginDec !== null

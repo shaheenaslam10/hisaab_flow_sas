@@ -22,27 +22,29 @@ export async function POST(
       "approvals:review"
     );
 
-    const existing = await db.transaction.findFirst({
-      where: {
-        id: txId,
-        workspaceId,
-      },
-      select: { id: true, status: true, totalAmount: true, title: true },
-    });
-
-    if (!existing) {
-      throw new ApiError(404, "TRANSACTION_NOT_FOUND", "Transaction not found");
-    }
-
-    if (existing.status !== "PENDING") {
-      throw new ApiError(
-        400,
-        "NOT_PENDING",
-        "Only pending transactions can be approved"
-      );
-    }
-
     const updated = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM \`Transaction\` WHERE id = ${txId} FOR UPDATE`;
+
+      const existing = await tx.transaction.findFirst({
+        where: {
+          id: txId,
+          workspaceId,
+        },
+        select: { id: true, status: true, totalAmount: true, title: true },
+      });
+
+      if (!existing) {
+        throw new ApiError(404, "TRANSACTION_NOT_FOUND", "Transaction not found");
+      }
+
+      if (existing.status !== "PENDING") {
+        throw new ApiError(
+          400,
+          "NOT_PENDING",
+          "Only pending transactions can be approved"
+        );
+      }
+
       const record = await tx.transaction.update({
         where: { id: existing.id },
         data: {

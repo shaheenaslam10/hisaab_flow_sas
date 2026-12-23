@@ -13,6 +13,7 @@ import {
   Gauge,
   KeyRound,
   Languages,
+  LogOut,
   RefreshCw,
   Search,
   SlidersHorizontal,
@@ -398,7 +399,7 @@ function PlanAndBackupSection() {
 }
 
 export function SettingsHub() {
-  const { currentUser, activeWorkspace, refreshAuth } = useWorkspace();
+  const { currentUser, activeWorkspace, refreshAuth, logout } = useWorkspace();
   const { locale, setLocale, t } = useLanguage();
   const canViewAudit =
     activeWorkspace?.role === "PRIMARY_OWNER" ||
@@ -605,7 +606,7 @@ export function SettingsHub() {
             onSubmit={handleSaveProfile}
             className="bento-card max-w-2xl space-y-5 p-6"
           >
-          <div className="flex items-center justify-between gap-2 border-b border-border/15 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/15 pb-3">
             <div>
               <h2 className="font-display text-lg font-extrabold text-foreground">
                 Profile Details
@@ -614,6 +615,14 @@ export function SettingsHub() {
                 Signed in as {currentUser?.email ?? currentUser?.phone}
               </p>
             </div>
+            <button
+              type="button"
+              onClick={() => void logout()}
+              className="bento-pill bento-press inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl bg-coral/15 px-3.5 text-xs font-extrabold text-coral-strong hover:bg-coral/25"
+            >
+              <LogOut className="size-3.5" />
+              <span>{t("nav.signOut")}</span>
+            </button>
           </div>
 
           {profileErr ? (

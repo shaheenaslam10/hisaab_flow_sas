@@ -39,6 +39,13 @@ export async function GET(
     const { user } = await requireAuth(req);
     const { id: workspaceId } = await context.params;
     const access = await requireWorkspaceRole(user.id, workspaceId, "workspace:read");
+    if (access.isCustodianScoped) {
+      throw new ApiError(
+        403,
+        "INSUFFICIENT_PERMISSIONS",
+        "Custodians do not have access to workspace agreements"
+      );
+    }
 
     const agreements = await listAgreementSummaries(
       workspaceId,

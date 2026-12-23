@@ -585,26 +585,29 @@ export async function reviewWorkLog(
   }
 ): Promise<WorkLogItem> {
   const workspaceId = access.workspace.id;
-  const existing = await db.workLog.findFirst({
-    where: { id: logId, workspaceId },
-    include: {
-      agreement: { select: { kind: true } },
-    },
-  });
-
-  if (!existing) {
-    throw new ApiError(404, "WORK_LOG_NOT_FOUND", "Work log not found");
-  }
-
-  if (existing.status !== "PENDING") {
-    throw new ApiError(
-      400,
-      "INVALID_STATUS",
-      "Only pending work logs can be approved or rejected"
-    );
-  }
 
   const updated = await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM \`WorkLog\` WHERE id = ${logId} FOR UPDATE`;
+
+    const existing = await tx.workLog.findFirst({
+      where: { id: logId, workspaceId },
+      include: {
+        agreement: { select: { kind: true } },
+      },
+    });
+
+    if (!existing) {
+      throw new ApiError(404, "WORK_LOG_NOT_FOUND", "Work log not found");
+    }
+
+    if (existing.status !== "PENDING") {
+      throw new ApiError(
+        400,
+        "INVALID_STATUS",
+        "Only pending work logs can be approved or rejected"
+      );
+    }
+
     if (params.action === "REJECT") {
       const rejected = await tx.workLog.update({
         where: { id: existing.id },

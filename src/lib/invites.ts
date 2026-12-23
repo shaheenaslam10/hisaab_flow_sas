@@ -343,6 +343,27 @@ export async function acceptWorkspaceInvite(
     createdNewUser && params.password ? await hashPassword(params.password) : null;
 
   const result = await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM \`WorkspaceInvite\` WHERE id = ${invite.id} FOR UPDATE`;
+
+    const lockedInvite = await tx.workspaceInvite.findUnique({
+      where: { id: invite.id },
+      select: { id: true, acceptedAt: true, expiresAt: true },
+    });
+
+    if (!lockedInvite) {
+      throw new ApiError(404, "INVITE_NOT_FOUND", "Invite link is invalid or revoked");
+    }
+    if (lockedInvite.acceptedAt !== null) {
+      throw new ApiError(409, "INVITE_ALREADY_USED", "This invite link has already been used");
+    }
+    if (lockedInvite.expiresAt <= new Date()) {
+      throw new ApiError(
+        410,
+        "INVITE_EXPIRED",
+        "This invite link has expired. Ask the owner for a new link."
+      );
+    }
+
     let userId = resolvedUserId;
     let userName = resolvedUserName;
 

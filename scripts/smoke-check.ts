@@ -11,7 +11,7 @@ async function runSmokeChecks() {
     { ROLE_HIERARCHY, hasRolePermission, canManageTargetRole },
     { parseLocalDraft },
     { advanceDueDate, calculateVehiclePnl },
-    { toDecimal, validateTransactionBalance },
+    { toDecimal, toQuantityDecimal, validateTransactionBalance },
     {
       detectImageMimeFromBytes,
       sanitizeMediaFilename,
@@ -20,17 +20,23 @@ async function runSmokeChecks() {
     },
     { isValidApkMagicBytes },
     { computePartyStatementEntries },
-    { escapeCsvCell },
+    { escapeCsvCell, parseDateRangeParam },
     { buildWhatsAppUrl, formatPartyKhattaWhatsApp, formatSettlementSlipWhatsApp, formatSalesInvoiceWhatsApp },
     { DICTIONARIES },
     { formatMorningDigestWhatsApp },
     { getWorkspaceUiProfile, normalizeWorkspaceTemplateForType },
-    { unitCodePrefixForWorkspace, calculateProportionalBulkCogs },
+    {
+      unitCodePrefixForWorkspace,
+      calculateProportionalBulkCogs,
+      isSyntheticCogsAdjustment,
+      serializeUnitSummary,
+    },
     { calculateInvoiceTotals, computeUnitVoidRestoration },
     { checkPlanLimit },
     { formatBudgetNudgeCopy },
     { resolveHybridFixedAmount },
     { isAiEnabled },
+    { getPktMonthWindow, getPktStartOfDay },
   ] = await Promise.all([
     import("../src/generated/prisma/client"),
     import("../src/lib/rbac"),
@@ -51,6 +57,7 @@ async function runSmokeChecks() {
     import("../src/lib/nudges"),
     import("../src/lib/agreements"),
     import("../src/lib/features"),
+    import("../src/lib/pkt-time"),
   ]);
 
   let passed = 0;
@@ -707,6 +714,76 @@ async function runSmokeChecks() {
     assert.equal(ptRestore.nextQuantity.toFixed(2), "1.00");
     assert.equal(ptRestore.nextStatus, "BOOKED");
     assert.equal(ptRestore.clearSoldAt, true);
+  });
+
+  // 14. Sprint 14: Adversarial Regression Checks (PKT Time, 2-Decimal Precision, Chained COGS Void)
+  check("PKT (UTC+5) month and day boundaries classify 2026-12-31T20:30Z into January 2027", () => {
+    const lateNightPkt = new Date("2026-12-31T20:30:00.000Z"); // 2027-01-01 01:30 PKT
+    const dec = getPktMonthWindow(lateNightPkt, "2026-12");
+    const jan = getPktMonthWindow(lateNightPkt, "2027-01");
+    assert.equal(dec.start.toISOString(), "2026-11-30T19:00:00.000Z");
+    assert.equal(dec.end.toISOString(), "2026-12-31T19:00:00.000Z");
+    assert.equal(jan.start.toISOString(), "2026-12-31T19:00:00.000Z");
+    assert.equal(lateNightPkt >= dec.start && lateNightPkt < dec.end, false);
+    assert.equal(lateNightPkt >= jan.start && lateNightPkt < jan.end, true);
+
+    const startOfDay = getPktStartOfDay(lateNightPkt);
+    assert.equal(startOfDay.toISOString(), "2026-12-31T19:00:00.000Z");
+
+    const parsedFrom = parseDateRangeParam("2027-01-01", false);
+    const parsedTo = parseDateRangeParam("2027-01-01", true);
+    assert.equal(parsedFrom?.toISOString(), "2026-12-31T19:00:00.000Z");
+    assert.equal(parsedTo?.toISOString(), "2027-01-01T18:59:59.999Z");
+  });
+
+  check("toDecimal rejects >2 decimal places while toQuantityDecimal allows up to 3 decimals", () => {
+    assert.equal(toDecimal("1250.75").toFixed(2), "1250.75");
+    assert.throws(() => toDecimal("100.555"));
+    assert.throws(() => toDecimal("NaN"));
+    assert.equal(toQuantityDecimal("1.255").toFixed(3), "1.255");
+    assert.throws(() => toQuantityDecimal("1.2555"));
+  });
+
+  check("serializeUnitSummary excludes COGS restored rows from grossCost & netProfit after out-of-order void", () => {
+    assert.equal(isSyntheticCogsAdjustment("COGS allocated (INV-0001: 1.00 pcs)"), true);
+    assert.equal(isSyntheticCogsAdjustment("COGS restored (Void INV-0001)"), true);
+    assert.equal(isSyntheticCogsAdjustment("Initial purchase cost"), false);
+
+    const summary = serializeUnitSummary(
+      {
+        id: "u-1",
+        workspaceId: "ws-1",
+        code: "STK-101",
+        title: "3-for-1000 Lot",
+        description: null,
+        mode: "STOCK",
+        status: "SOLD",
+        quantity: new Prisma.Decimal("0"),
+        unitOfMeasure: "pcs",
+        lowStockThreshold: null,
+        supplierPartyId: null,
+        supplierParty: null,
+        customerPartyId: null,
+        customerParty: null,
+        expectedSalePrice: new Prisma.Decimal("500"),
+        actualSalePrice: new Prisma.Decimal("1500"),
+        soldAt: new Date("2026-12-23T06:00:00.000Z"),
+        deletedAt: null,
+        createdAt: new Date("2026-12-23T05:00:00.000Z"),
+        updatedAt: new Date("2026-12-23T06:00:00.000Z"),
+        costs: [
+          { amount: new Prisma.Decimal("1000.00"), label: "3 pcs lot" },
+          { amount: new Prisma.Decimal("-333.33"), label: "COGS allocated (INV-0001: 1.00 pcs)" },
+          { amount: new Prisma.Decimal("-333.34"), label: "COGS allocated (INV-0002: 1.00 pcs)" },
+          { amount: new Prisma.Decimal("333.33"), label: "COGS restored (Void INV-0001)" },
+        ],
+      },
+      null,
+      true
+    );
+    assert.equal(summary.totalCost, "1000.00");
+    assert.equal(summary.netProfit, "500.00");
+    assert.equal(summary.costLayerCount, 1);
   });
 
   console.log(`\nAll ${passed} smoke checks passed cleanly!`);

@@ -28,7 +28,9 @@ export async function GET(
       return apiSuccess([], { count: 0, canManageBudgets: false });
     }
 
-    const budgets = await listCategoryBudgets(workspaceId);
+    const url = new URL(req.url);
+    const monthParam = url.searchParams.get("month");
+    const budgets = await listCategoryBudgets(workspaceId, new Date(), monthParam);
     const canManageBudgets =
       access.effectiveRole === "PRIMARY_OWNER" ||
       access.effectiveRole === "CO_OWNER" ||
@@ -65,7 +67,9 @@ export async function PUT(
       alertThresholdPct: input.alertThresholdPct,
     });
 
-    const budgets = await listCategoryBudgets(workspaceId);
+    const url = new URL(req.url);
+    const monthParam = url.searchParams.get("month");
+    const budgets = await listCategoryBudgets(workspaceId, new Date(), monthParam);
     return apiSuccess(budgets, { count: budgets.length });
   } catch (error) {
     return handleApiError(error);

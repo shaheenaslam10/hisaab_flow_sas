@@ -1,14 +1,19 @@
 import fs from "node:fs/promises";
 import { NextResponse } from "next/server";
 import { ApiError, handleApiError } from "@/lib/api";
+import { requireAuth } from "@/lib/auth";
+import { requireWorkspaceRole } from "@/lib/rbac";
 import { resolveExistingLocalMediaFile } from "@/lib/storage";
 
 export async function GET(
-  _req: Request,
+  req: Request,
   context: { params: Promise<{ workspaceId: string; filename: string }> }
 ) {
   try {
+    const { user } = await requireAuth(req);
     const { workspaceId, filename } = await context.params;
+    await requireWorkspaceRole(user.id, workspaceId, "workspace:read");
+
     const resolved = await resolveExistingLocalMediaFile(workspaceId, filename);
 
     if (!resolved) {
@@ -21,7 +26,7 @@ export async function GET(
       headers: {
         "Content-Type": resolved.mimeType,
         "Content-Length": String(bytes.byteLength),
-        "Cache-Control": "public, max-age=31536000, immutable",
+        "Cache-Control": "private, max-age=3600",
         "X-Content-Type-Options": "nosniff",
       },
     });

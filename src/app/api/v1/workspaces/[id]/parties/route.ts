@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { PartyType } from "@/generated/prisma/client";
-import { apiSuccess, handleApiError } from "@/lib/api";
+import { ApiError, apiSuccess, handleApiError } from "@/lib/api";
 import { writeAuditLog } from "@/lib/audit";
 import { normalizePhone, requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -67,6 +67,25 @@ export async function POST(
       input.openingBalance !== undefined
         ? toDecimal(input.openingBalance)
         : toDecimal(0);
+
+    if (input.linkedUserId) {
+      const member = await db.workspaceMember.findFirst({
+        where: {
+          workspaceId,
+          userId: input.linkedUserId,
+          isActive: true,
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      if (!member) {
+        throw new ApiError(
+          400,
+          "MEMBER_NOT_FOUND",
+          "Linked user must be an active member of this workspace"
+        );
+      }
+    }
 
     const party = await db.$transaction(async (tx) => {
       const created = await tx.party.create({

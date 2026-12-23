@@ -71,12 +71,56 @@ export interface OfflineQueueItem {
   lastError: string | null;
 }
 
-const STORAGE_KEY = "hf_offline_queue_v1";
+const STORAGE_KEY_PREFIX = "hf_offline_queue_v1";
 export const OFFLINE_QUEUE_EVENT = "hf:offline-queue-changed";
 
+let activeQueueUserId: string | null = null;
+let cachedStorageKey: string | null = null;
 let cachedRaw: string | null = null;
 let cachedItems: OfflineQueueItem[] = [];
 const EMPTY_QUEUE: OfflineQueueItem[] = [];
+
+function getStorageKey(): string {
+  return activeQueueUserId
+    ? `${STORAGE_KEY_PREFIX}_${activeQueueUserId}`
+    : STORAGE_KEY_PREFIX;
+}
+
+/**
+ * Binds the offline queue namespace to the authenticated user so logging out
+ * and signing into a different account on the same device never leaks or
+ * cross-submits queued items across users.
+ */
+export function setOfflineQueueUser(userId: string | null): void {
+  if (activeQueueUserId === userId) return;
+  activeQueueUserId = userId;
+  cachedStorageKey = null;
+  cachedRaw = null;
+  cachedItems = EMPTY_QUEUE;
+  emitQueueChanged();
+}
+
+/**
+ * Clears cached workspace metadata on logout so a subsequent user on the same
+ * shared device never sees previous workspace wallets/parties offline.
+ */
+export function clearOfflineMetaCaches(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const keysToDelete: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith(META_CACHE_PREFIX)) {
+        keysToDelete.push(k);
+      }
+    }
+    for (const k of keysToDelete) {
+      window.localStorage.removeItem(k);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export function generateClientRequestId(): string {
   if (
@@ -106,10 +150,12 @@ function emitQueueChanged(): void {
 export function listOfflineQueue(): OfflineQueueItem[] {
   if (typeof window === "undefined") return EMPTY_QUEUE;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw === cachedRaw) {
+    const key = getStorageKey();
+    const raw = window.localStorage.getItem(key);
+    if (key === cachedStorageKey && raw === cachedRaw) {
       return cachedItems;
     }
+    cachedStorageKey = key;
     cachedRaw = raw;
     if (!raw) {
       cachedItems = EMPTY_QUEUE;
@@ -130,8 +176,10 @@ export function listOfflineQueue(): OfflineQueueItem[] {
 function saveOfflineQueue(items: OfflineQueueItem[]): void {
   if (typeof window === "undefined") return;
   try {
+    const key = getStorageKey();
     const serialized = JSON.stringify(items);
-    window.localStorage.setItem(STORAGE_KEY, serialized);
+    window.localStorage.setItem(key, serialized);
+    cachedStorageKey = key;
     cachedRaw = serialized;
     cachedItems = items;
     emitQueueChanged();
@@ -159,6 +207,9 @@ export function enqueueOfflineRequest(input: {
     lastError: null,
   };
   const current = listOfflineQueue();
+  if (current.some((existing) => existing.id === item.id)) {
+    return item;
+  }
   saveOfflineQueue([...current, item]);
   return item;
 }
@@ -253,7 +304,7 @@ export async function syncOfflineQueue(): Promise<SyncResult> {
 export function subscribeOfflineQueue(callback: () => void): () => void {
   if (typeof window === "undefined") return () => {};
   const handleStorage = (event: StorageEvent) => {
-    if (event.key === STORAGE_KEY) callback();
+    if (event.key && event.key.startsWith(STORAGE_KEY_PREFIX)) callback();
   };
   window.addEventListener(OFFLINE_QUEUE_EVENT, callback);
   window.addEventListener("storage", handleStorage);

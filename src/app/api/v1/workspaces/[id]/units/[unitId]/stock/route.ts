@@ -2,7 +2,7 @@ import { z } from "zod";
 import { apiSuccess, handleApiError } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { toDecimal } from "@/lib/ledger";
+import { toDecimal, toQuantityDecimal } from "@/lib/ledger";
 import { requireWorkspaceRole } from "@/lib/rbac";
 import { adjustUnitStock, serializeUnitDetail } from "@/lib/units";
 
@@ -30,7 +30,7 @@ export async function POST(
 
     const updated = await adjustUnitStock(access, unitId, {
       operation: input.operation,
-      quantity: toDecimal(input.quantity),
+      quantity: toQuantityDecimal(input.quantity),
       unitCostAmount:
         input.unitCostAmount !== undefined && input.unitCostAmount !== null
           ? toDecimal(input.unitCostAmount)

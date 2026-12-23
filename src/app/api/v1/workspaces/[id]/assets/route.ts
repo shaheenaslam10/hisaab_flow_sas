@@ -67,6 +67,9 @@ export async function POST(
       input.depositAmount !== undefined && input.depositAmount !== ""
         ? toDecimal(input.depositAmount)
         : toDecimal(0);
+    if (depositAmount.lessThan(0)) {
+      throw new ApiError(400, "INVALID_AMOUNT", "Deposit amount cannot be negative");
+    }
 
     const monthlyRent =
       input.monthlyRent !== undefined &&
@@ -74,6 +77,43 @@ export async function POST(
       input.monthlyRent !== ""
         ? toDecimal(input.monthlyRent)
         : null;
+    if (monthlyRent !== null && monthlyRent.lessThan(0)) {
+      throw new ApiError(400, "INVALID_AMOUNT", "Monthly rent cannot be negative");
+    }
+
+    const partyIds = Array.from(
+      new Set(
+        [input.landlordPartyId, input.assignedPartyId].filter(
+          (id): id is string => Boolean(id)
+        )
+      )
+    );
+    if (partyIds.length > 0) {
+      const validParties = await db.party.findMany({
+        where: { id: { in: partyIds }, workspaceId, deletedAt: null },
+        select: { id: true },
+      });
+      if (validParties.length !== partyIds.length) {
+        throw new ApiError(
+          400,
+          "PARTY_NOT_FOUND",
+          "Selected landlord or assigned party does not belong to this workspace"
+        );
+      }
+    }
+    if (input.defaultRentWalletId) {
+      const validWallet = await db.wallet.findFirst({
+        where: { id: input.defaultRentWalletId, workspaceId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!validWallet) {
+        throw new ApiError(
+          400,
+          "WALLET_NOT_FOUND",
+          "Selected rent wallet does not belong to this workspace"
+        );
+      }
+    }
 
     const createdId = await db.$transaction(async (tx) => {
       const asset = await tx.assetLease.create({

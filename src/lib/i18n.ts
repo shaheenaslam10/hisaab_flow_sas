@@ -442,6 +442,9 @@ export const EN_DICTIONARY = {
   "units.emptyTitle": "No units match this filter yet",
   "units.emptyDesc":
     "Add furniture stock, a refurbish piece, a pass-through booking, or raw materials to track layered costs.",
+  "units.notFound": "Item not found",
+  "units.notFoundDesc":
+    "This item may have been deleted or does not belong to the active workspace.",
   "units.qtyPrefix": "Qty:",
   "units.costLayers": "cost layers",
   "units.costPrefix": "Cost:",
@@ -1346,6 +1349,9 @@ export const UR_DICTIONARY: Record<I18nKey, string> = {
   "units.emptyTitle": "اس فلٹر میں کوئی سامان موجود نہیں",
   "units.emptyDesc":
     "مکمل لاگت اور منافع جاننے کے لیے فرنیچر اسٹاک، مرمت کا سامان، پاس تھرو بکنگ یا خام مال شامل کریں۔",
+  "units.notFound": "آئٹم نہیں ملا",
+  "units.notFoundDesc":
+    "یہ آئٹم حذف ہو چکا ہے یا اس اسپیس میں موجود نہیں ہے۔",
   "units.qtyPrefix": "تعداد:",
   "units.costLayers": "لاگت کے مراحل",
   "units.costPrefix": "لاگت:",

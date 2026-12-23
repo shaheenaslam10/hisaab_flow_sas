@@ -11,6 +11,7 @@ import {
   validateTransactionLines,
   type TransactionLineInput,
 } from "@/lib/ledger";
+import { getPktStartOfDay } from "@/lib/pkt-time";
 import type { WorkspaceAccessContext } from "@/lib/rbac";
 import type {
   AssetEventItem,
@@ -71,8 +72,7 @@ export function serializeSchedule(
 ): ScheduleItem {
   const isSnoozed = Boolean(s.snoozedUntil && s.snoozedUntil > now);
   const leadCutoff = new Date(now.getTime() + s.reminderLeadDays * DAY_MS);
-  const startOfToday = new Date(now);
-  startOfToday.setHours(0, 0, 0, 0);
+  const startOfToday = getPktStartOfDay(now);
   const isDue = s.isActive && !isSnoozed && s.nextDueAt <= leadCutoff;
   const isOverdue = s.isActive && !isSnoozed && s.nextDueAt < startOfToday;
   const overdueDays = isOverdue
@@ -223,6 +223,28 @@ export async function confirmSchedule(
   );
 
   return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM \`RecurringSchedule\` WHERE id = ${scheduleId} FOR UPDATE`;
+
+    const lockedSchedule = await tx.recurringSchedule.findFirst({
+      where: { id: scheduleId, workspaceId, deletedAt: null },
+      select: { id: true, isActive: true, lastConfirmedAt: true },
+    });
+
+    if (!lockedSchedule || !lockedSchedule.isActive) {
+      throw new ApiError(404, "SCHEDULE_NOT_FOUND", "Active recurring schedule not found");
+    }
+
+    if (
+      lockedSchedule.lastConfirmedAt &&
+      now.getTime() - lockedSchedule.lastConfirmedAt.getTime() < 5000
+    ) {
+      throw new ApiError(
+        409,
+        "ALREADY_CONFIRMED",
+        "This schedule was just confirmed. Refresh to view the updated due date."
+      );
+    }
+
     const createdTx = await tx.transaction.create({
       data: {
         workspaceId,
@@ -366,18 +388,41 @@ export async function snoozeSchedule(
 const ASSET_LIST_INCLUDE = {
   landlordParty: { select: { id: true, name: true } },
   assignedParty: { select: { id: true, name: true } },
-  events: { select: { amount: true } },
+  events: { select: { amount: true, transactionId: true } },
 } satisfies Prisma.AssetLeaseInclude;
 
 type AssetListRow = Prisma.AssetLeaseGetPayload<{
   include: typeof ASSET_LIST_INCLUDE;
 }>;
 
+async function findVoidedTransactionIds(
+  workspaceId: string,
+  txIds: Array<string | null>
+): Promise<Set<string>> {
+  const ids = Array.from(new Set(txIds.filter((id): id is string => Boolean(id))));
+  if (ids.length === 0) return new Set();
+  const rows = await db.transaction.findMany({
+    where: {
+      workspaceId,
+      id: { in: ids },
+      status: "VOIDED",
+    },
+    select: { id: true },
+  });
+  return new Set(rows.map((r) => r.id));
+}
+
 export function serializeAssetSummary(
   asset: AssetListRow,
-  now: Date = new Date()
+  now: Date = new Date(),
+  voidedTxIds?: Set<string>
 ): AssetLeaseItem {
-  const totalUpkeep = asset.events.reduce(
+  const activeEvents = voidedTxIds
+    ? asset.events.filter(
+        (ev) => !ev.transactionId || !voidedTxIds.has(ev.transactionId)
+      )
+    : asset.events;
+  const totalUpkeep = activeEvents.reduce(
     (sum, ev) => sum.plus(ev.amount),
     ZERO
   );
@@ -404,7 +449,7 @@ export function serializeAssetSummary(
       : null,
     notes: asset.notes,
     isActive: asset.isActive,
-    eventCount: asset.events.length,
+    eventCount: activeEvents.length,
     totalUpkeepSpent: formatDecimal(totalUpkeep),
     isMaintenanceDueSoon: Boolean(
       asset.nextMaintenanceDueAt && asset.nextMaintenanceDueAt <= dueCutoff
@@ -423,8 +468,12 @@ export async function listWorkspaceAssets(
     include: ASSET_LIST_INCLUDE,
     orderBy: [{ isActive: "desc" }, { createdAt: "asc" }],
   });
+  const voidedTxIds = await findVoidedTransactionIds(
+    workspaceId,
+    rows.flatMap((r) => r.events.map((e) => e.transactionId))
+  );
   const now = new Date();
-  return rows.map((r) => serializeAssetSummary(r, now));
+  return rows.map((r) => serializeAssetSummary(r, now, voidedTxIds));
 }
 
 /**
@@ -544,9 +593,9 @@ export async function getAssetDetail(
   }
 
   const eventIds = asset.events.map((e) => e.id);
-  const attachments =
+  const [attachments, voidedTxIds] = await Promise.all([
     eventIds.length > 0
-      ? await db.attachment.findMany({
+      ? db.attachment.findMany({
           where: {
             workspaceId,
             entityType: "ASSET_EVENT",
@@ -555,7 +604,12 @@ export async function getAssetDetail(
           orderBy: { createdAt: "asc" },
           select: { entityId: true, url: true },
         })
-      : [];
+      : Promise.resolve([]),
+    findVoidedTransactionIds(
+      workspaceId,
+      asset.events.map((e) => e.transactionId)
+    ),
+  ]);
 
   const photosByEvent = new Map<string, string[]>();
   for (const att of attachments) {
@@ -564,8 +618,12 @@ export async function getAssetDetail(
     photosByEvent.set(att.entityId, list);
   }
 
-  const summary = serializeAssetSummary(asset);
-  const events: AssetEventItem[] = asset.events.map((ev) => ({
+  const activeAssetEvents = asset.events.filter(
+    (ev) => !ev.transactionId || !voidedTxIds.has(ev.transactionId)
+  );
+
+  const summary = serializeAssetSummary(asset, new Date(), voidedTxIds);
+  const events: AssetEventItem[] = activeAssetEvents.map((ev) => ({
     id: ev.id,
     workspaceId: ev.workspaceId,
     assetLeaseId: ev.assetLeaseId,
@@ -587,7 +645,7 @@ export async function getAssetDetail(
     asset.assetType === "VEHICLE"
       ? calculateVehiclePnl(
           asset.agreements.flatMap((ag) => ag.workLogs),
-          asset.events.map((ev) => ({
+          activeAssetEvents.map((ev) => ({
             eventType: ev.eventType,
             amount: ev.amount,
           })),

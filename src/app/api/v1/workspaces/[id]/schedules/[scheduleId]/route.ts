@@ -43,6 +43,40 @@ export async function PATCH(
     const rawBody: unknown = await req.json();
     const input = updateScheduleSchema.parse(rawBody);
 
+    const parsedEstimatedAmount =
+      input.estimatedAmount !== undefined
+        ? toDecimal(input.estimatedAmount)
+        : undefined;
+    if (parsedEstimatedAmount && parsedEstimatedAmount.lessThanOrEqualTo(0)) {
+      throw new ApiError(400, "INVALID_AMOUNT", "Estimated amount must be greater than 0");
+    }
+
+    const walletIds = Array.from(
+      new Set(
+        [input.defaultWalletId, input.toWalletId].filter(
+          (id): id is string => Boolean(id)
+        )
+      )
+    );
+    if (walletIds.length > 0) {
+      const validWallets = await db.wallet.findMany({
+        where: { id: { in: walletIds }, workspaceId, deletedAt: null },
+        select: { id: true },
+      });
+      if (validWallets.length !== walletIds.length) {
+        throw new ApiError(400, "WALLET_NOT_FOUND", "Selected wallet does not belong to this workspace");
+      }
+    }
+    if (input.defaultCategoryId) {
+      const validCat = await db.category.findFirst({
+        where: { id: input.defaultCategoryId, workspaceId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!validCat) {
+        throw new ApiError(400, "CATEGORY_NOT_FOUND", "Selected category does not belong to this workspace");
+      }
+    }
+
     const updated = await db.$transaction(async (tx) => {
       const row = await tx.recurringSchedule.update({
         where: { id: scheduleId },
@@ -52,8 +86,8 @@ export async function PATCH(
           ...(input.intervalDays !== undefined
             ? { intervalDays: input.intervalDays }
             : {}),
-          ...(input.estimatedAmount !== undefined
-            ? { estimatedAmount: toDecimal(input.estimatedAmount) }
+          ...(parsedEstimatedAmount !== undefined
+            ? { estimatedAmount: parsedEstimatedAmount }
             : {}),
           ...(input.isFlexibleEstimate !== undefined
             ? { isFlexibleEstimate: input.isFlexibleEstimate }

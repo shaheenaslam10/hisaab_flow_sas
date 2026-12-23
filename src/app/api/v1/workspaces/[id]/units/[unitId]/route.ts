@@ -4,7 +4,7 @@ import { ApiError, apiSuccess, handleApiError } from "@/lib/api";
 import { writeAuditLog } from "@/lib/audit";
 import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { toDecimal } from "@/lib/ledger";
+import { toDecimal, toQuantityDecimal } from "@/lib/ledger";
 import { requireWorkspaceRole } from "@/lib/rbac";
 import { serializeUnitDetail, UNIT_DETAIL_INCLUDE } from "@/lib/units";
 
@@ -104,6 +104,77 @@ export async function PATCH(
       throw new ApiError(404, "UNIT_NOT_FOUND", "Unit not found");
     }
 
+    const parsedExpectedSalePrice =
+      input.expectedSalePrice !== undefined
+        ? input.expectedSalePrice === null
+          ? null
+          : toDecimal(input.expectedSalePrice)
+        : undefined;
+    if (parsedExpectedSalePrice && parsedExpectedSalePrice.lessThan(0)) {
+      throw new ApiError(400, "INVALID_AMOUNT", "Expected sale price cannot be negative");
+    }
+
+    const parsedLowStockThreshold =
+      input.lowStockThreshold !== undefined
+        ? input.lowStockThreshold === null
+          ? null
+          : toQuantityDecimal(input.lowStockThreshold)
+        : undefined;
+    if (parsedLowStockThreshold && parsedLowStockThreshold.lessThan(0)) {
+      throw new ApiError(400, "INVALID_QUANTITY", "Low stock threshold cannot be negative");
+    }
+
+    // Validate referenced parties belong to this workspace
+    const referencedPartyIds = Array.from(
+      new Set(
+        [input.customerPartyId, input.supplierPartyId].filter(
+          (id): id is string => Boolean(id)
+        )
+      )
+    );
+    if (referencedPartyIds.length > 0) {
+      const validParties = await db.party.findMany({
+        where: {
+          id: { in: referencedPartyIds },
+          workspaceId,
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      if (validParties.length !== referencedPartyIds.length) {
+        throw new ApiError(
+          400,
+          "PARTY_NOT_FOUND",
+          "Selected customer or supplier party does not belong to this workspace"
+        );
+      }
+    }
+
+    // Block manually flipping a SOLD unit's status when it is linked to an active SalesInvoice
+    if (
+      input.status !== undefined &&
+      existing.status === "SOLD" &&
+      input.status !== "SOLD"
+    ) {
+      const activeInvoiceItem = await db.salesInvoiceItem.findFirst({
+        where: {
+          unitId,
+          invoice: {
+            workspaceId,
+            status: { not: "VOIDED" },
+          },
+        },
+        select: { invoice: { select: { invoiceNumber: true } } },
+      });
+      if (activeInvoiceItem) {
+        throw new ApiError(
+          400,
+          "UNIT_LOCKED_BY_INVOICE",
+          `This unit was sold on Invoice ${activeInvoiceItem.invoice.invoiceNumber}. Void the invoice instead of changing status manually.`
+        );
+      }
+    }
+
     const updated = await db.$transaction(async (tx) => {
       const unit = await tx.unit.update({
         where: { id: unitId },
@@ -113,21 +184,11 @@ export async function PATCH(
             ? { description: input.description }
             : {}),
           ...(input.status !== undefined ? { status: input.status } : {}),
-          ...(input.expectedSalePrice !== undefined
-            ? {
-                expectedSalePrice:
-                  input.expectedSalePrice === null
-                    ? null
-                    : toDecimal(input.expectedSalePrice),
-              }
+          ...(parsedExpectedSalePrice !== undefined
+            ? { expectedSalePrice: parsedExpectedSalePrice }
             : {}),
-          ...(input.lowStockThreshold !== undefined
-            ? {
-                lowStockThreshold:
-                  input.lowStockThreshold === null
-                    ? null
-                    : toDecimal(input.lowStockThreshold),
-              }
+          ...(parsedLowStockThreshold !== undefined
+            ? { lowStockThreshold: parsedLowStockThreshold }
             : {}),
           ...(input.customerPartyId !== undefined
             ? { customerPartyId: input.customerPartyId }

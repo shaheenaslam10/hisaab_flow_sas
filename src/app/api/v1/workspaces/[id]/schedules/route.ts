@@ -81,6 +81,52 @@ export async function POST(
       );
     }
 
+    // Validate all referenced entities belong to this workspace
+    const walletIds = Array.from(
+      new Set(
+        [
+          input.defaultWalletId,
+          input.kind === "TRANSFER" ? input.toWalletId : null,
+        ].filter((id): id is string => Boolean(id))
+      )
+    );
+    if (walletIds.length > 0) {
+      const validWallets = await db.wallet.findMany({
+        where: { id: { in: walletIds }, workspaceId, deletedAt: null },
+        select: { id: true },
+      });
+      if (validWallets.length !== walletIds.length) {
+        throw new ApiError(400, "WALLET_NOT_FOUND", "Selected wallet does not belong to this workspace");
+      }
+    }
+    if (input.defaultCategoryId) {
+      const validCat = await db.category.findFirst({
+        where: { id: input.defaultCategoryId, workspaceId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!validCat) {
+        throw new ApiError(400, "CATEGORY_NOT_FOUND", "Selected category does not belong to this workspace");
+      }
+    }
+    if (input.defaultPartyId) {
+      const validParty = await db.party.findFirst({
+        where: { id: input.defaultPartyId, workspaceId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!validParty) {
+        throw new ApiError(400, "PARTY_NOT_FOUND", "Selected party does not belong to this workspace");
+      }
+    }
+    if (input.assetLeaseId) {
+      const validAsset = await db.assetLease.findFirst({
+        where: { id: input.assetLeaseId, workspaceId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!validAsset) {
+        throw new ApiError(400, "ASSET_NOT_FOUND", "Selected asset/lease does not belong to this workspace");
+      }
+    }
+
     const created = await db.$transaction(async (tx) => {
       const row = await tx.recurringSchedule.create({
         data: {

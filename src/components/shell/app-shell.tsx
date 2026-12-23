@@ -280,7 +280,10 @@ function WorkspaceSwitcherPill({
           )}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-display text-sm font-bold leading-tight text-foreground">
+          <span
+            dir="auto"
+            className="block truncate font-display text-sm font-bold leading-tight text-foreground"
+          >
             {isAllSpacesRoute ? t("nav.allSpaces") : activeWorkspace.name}
           </span>
         </span>

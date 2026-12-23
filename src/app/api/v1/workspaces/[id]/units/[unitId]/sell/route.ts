@@ -2,7 +2,7 @@ import { z } from "zod";
 import { apiSuccess, handleApiError } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { toDecimal } from "@/lib/ledger";
+import { toDecimal, toQuantityDecimal } from "@/lib/ledger";
 import { requireWorkspaceRole } from "@/lib/rbac";
 import { sellUnit, serializeUnitDetail } from "@/lib/units";
 
@@ -39,7 +39,7 @@ export async function POST(
       salePrice: toDecimal(input.salePrice),
       quantitySold:
         input.quantitySold !== undefined
-          ? toDecimal(input.quantitySold)
+          ? toQuantityDecimal(input.quantitySold)
           : undefined,
       customerPartyId: input.customerPartyId ?? null,
       occurredAt: input.occurredAt ? new Date(input.occurredAt) : undefined,

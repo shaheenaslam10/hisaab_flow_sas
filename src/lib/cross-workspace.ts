@@ -155,7 +155,7 @@ export async function executeCrossWorkspaceTransfer(
   const result = await db.$transaction(async (tx) => {
     // Lock both workspaces in the same order for transfers in either direction.
     for (const workspaceId of [input.fromWorkspaceId, input.toWorkspaceId].sort()) {
-      await tx.$queryRaw`SELECT id FROM Workspace WHERE id = ${workspaceId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM \`Workspace\` WHERE id = ${workspaceId} FOR UPDATE`;
     }
 
     const fromTx = await tx.transaction.create({

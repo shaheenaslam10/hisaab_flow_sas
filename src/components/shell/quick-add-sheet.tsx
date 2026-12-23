@@ -302,6 +302,15 @@ function QuickAddPanel({
   const [stepAction, setStepAction] = React.useState<QuickActionId | null>(
     prefill?.action ?? null
   );
+  const submitLockRef = React.useRef(false);
+  const draftClientRequestIdRef = React.useRef<string>(
+    generateClientRequestId()
+  );
+
+  React.useEffect(() => {
+    submitLockRef.current = false;
+    draftClientRequestIdRef.current = generateClientRequestId();
+  }, [stepAction, workspaceId]);
   const [totalAmount, setTotalAmount] = React.useState(prefill?.amount ?? "");
   const [title, setTitle] = React.useState(prefill?.title ?? "");
   const [notes, setNotes] = React.useState("");
@@ -630,7 +639,7 @@ function QuickAddPanel({
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!activeConfig) return;
+    if (!activeConfig || submitLockRef.current) return;
     setErrorMsg(null);
 
     if (!Number.isFinite(parsedTotal) || parsedTotal <= 0) {
@@ -655,7 +664,9 @@ function QuickAddPanel({
           );
           return;
         }
+        submitLockRef.current = true;
         setSubmitting(true);
+        let succeeded = false;
         try {
           const res = await fetch("/api/v1/transfers/cross-workspace", {
             method: "POST",
@@ -681,6 +692,7 @@ function QuickAddPanel({
             );
             return;
           }
+          succeeded = true;
           const destName =
             otherTenantWorkspaces.find((w) => w.id === resolvedDestWs)?.name ??
             "destination workspace";
@@ -694,6 +706,9 @@ function QuickAddPanel({
         } catch {
           setErrorMsg("Network error executing cross-workspace transfer");
         } finally {
+          if (!succeeded) {
+            submitLockRef.current = false;
+          }
           setSubmitting(false);
         }
         return;
@@ -843,8 +858,9 @@ function QuickAddPanel({
       }
     }
 
+    submitLockRef.current = true;
     setSubmitting(true);
-    const clientRequestId = generateClientRequestId();
+    const clientRequestId = draftClientRequestIdRef.current;
     const requestEndpoint = `/api/v1/workspaces/${workspaceId}/transactions`;
     const requestBody: Record<string, unknown> = {
       kind: activeConfig.kind,
@@ -881,6 +897,7 @@ function QuickAddPanel({
       return;
     }
 
+    let completed = false;
     try {
       const res = await fetch(requestEndpoint, {
         method: "POST",
@@ -899,6 +916,7 @@ function QuickAddPanel({
         return;
       }
 
+      completed = true;
       bumpDataRevision();
       setSuccessMsg(
         payload.data.status === "PENDING"
@@ -910,11 +928,15 @@ function QuickAddPanel({
       }, 600);
     } catch (err) {
       if (isNetworkFailure(err)) {
+        completed = true;
         queueOffline();
         return;
       }
       setErrorMsg("Network error while saving entry");
     } finally {
+      if (!completed) {
+        submitLockRef.current = false;
+      }
       setSubmitting(false);
     }
   };

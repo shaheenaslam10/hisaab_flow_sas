@@ -8,6 +8,8 @@ import {
   type TransactionDTO,
 } from "@/lib/ledger";
 import type { WorkspaceAccessContext } from "@/lib/rbac";
+import { parsePktDateRangeParam } from "@/lib/pkt-time";
+import { isSyntheticCogsAdjustment } from "@/lib/units";
 import type {
   MemberSpendingItem,
   ReportCategoryBreakdownItem,
@@ -17,22 +19,13 @@ import type {
 const ZERO = new Prisma.Decimal(0);
 
 /**
- * Parses YYYY-MM-DD or full ISO date strings into Date boundaries cleanly.
- * For `endOfDay = true` on date-only strings (YYYY-MM-DD), sets 23:59:59.999Z.
+ * Parses YYYY-MM-DD or full ISO date strings into PKT (UTC+5) Date boundaries cleanly.
  */
 export function parseDateRangeParam(
   raw: string | null | undefined,
   endOfDay = false
 ): Date | null {
-  if (!raw || !raw.trim()) return null;
-  const trimmed = raw.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-    const suffix = endOfDay ? "T23:59:59.999Z" : "T00:00:00.000Z";
-    const parsed = new Date(`${trimmed}${suffix}`);
-    return Number.isNaN(parsed.getTime()) ? null : parsed;
-  }
-  const parsed = new Date(trimmed);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
+  return parsePktDateRangeParam(raw, endOfDay);
 }
 
 /**
@@ -123,7 +116,7 @@ export async function getWorkspaceReportSummary(
         kind: true,
         totalAmount: true,
         categoryId: true,
-        category: { select: { name: true } },
+        category: { select: { name: true, kind: true } },
         createdByUserId: true,
         createdBy: { select: { name: true } },
       },
@@ -140,7 +133,7 @@ export async function getWorkspaceReportSummary(
           },
           select: {
             actualSalePrice: true,
-            costs: { select: { amount: true } },
+            costs: { select: { amount: true, label: true } },
           },
         }),
   ]);
@@ -166,6 +159,11 @@ export async function getWorkspaceReportSummary(
   >();
 
   for (const row of postedRows) {
+    // Capital injections / Pagri deposits are balance-sheet flows, not operating P&L
+    if (row.category?.kind === "CAPITAL") {
+      continue;
+    }
+
     if (row.kind === "INCOME") {
       totalIncome = totalIncome.plus(row.totalAmount);
     } else if (row.kind === "EXPENSE") {
@@ -250,7 +248,7 @@ export async function getWorkspaceReportSummary(
   for (const u of soldUnits) {
     unitsRevenue = unitsRevenue.plus(u.actualSalePrice ?? ZERO);
     for (const c of u.costs) {
-      if (c.amount.greaterThan(ZERO)) {
+      if (!isSyntheticCogsAdjustment(c.label)) {
         unitsTotalCost = unitsTotalCost.plus(c.amount);
       }
     }

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { WalletType } from "@/generated/prisma/client";
-import { apiSuccess, handleApiError } from "@/lib/api";
+import { ApiError, apiSuccess, handleApiError } from "@/lib/api";
 import { writeAuditLog } from "@/lib/audit";
 import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -61,6 +61,25 @@ export async function POST(
 
     const isExternalCustodian =
       input.isExternalCustodian ?? input.type === "CUSTODIAN_EXTERNAL";
+
+    if (input.ownerUserId) {
+      const member = await db.workspaceMember.findFirst({
+        where: {
+          workspaceId,
+          userId: input.ownerUserId,
+          isActive: true,
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      if (!member) {
+        throw new ApiError(
+          400,
+          "MEMBER_NOT_FOUND",
+          "Assigned wallet owner must be an active member of this workspace"
+        );
+      }
+    }
 
     const wallet = await db.$transaction(async (tx) => {
       const created = await tx.wallet.create({

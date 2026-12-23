@@ -263,6 +263,7 @@ export async function createSalesInvoice(
   }
 
   const created = await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM \`Workspace\` WHERE id = ${workspaceId} FOR UPDATE`;
     const invoiceNumber = await generateNextInvoiceNumber(workspaceId, tx);
 
     let resolvedCustomerName = input.customerName?.trim() || null;
@@ -645,6 +646,7 @@ export async function voidSalesInvoice(
 
     // 2. Restore stock quantities, proportional lot COGS, and unit statuses
     const restoredUnits: string[] = [];
+    const restoredCogsUnitIds = new Set<string>();
     for (const item of invoice.items) {
       if (!item.unitId) continue;
 
@@ -671,8 +673,9 @@ export async function voidSalesInvoice(
         itemLineTotal: item.lineTotal,
       });
 
-      // Restore proportional lot cost ONLY for negative COGS allocations recorded by this invoice
-      if (unit.costs.length > 0) {
+      // Restore proportional lot cost ONLY once per (invoice, unit) for negative COGS allocations
+      if (unit.costs.length > 0 && !restoredCogsUnitIds.has(unit.id)) {
+        restoredCogsUnitIds.add(unit.id);
         const allocatedCogsAbs = unit.costs.reduce(
           (sum, c) => sum.plus(c.amount.abs()),
           ZERO

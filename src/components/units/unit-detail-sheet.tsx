@@ -425,11 +425,34 @@ export function UnitDetailSheet({
         side="right"
         className="data-[side=right]:w-full data-[side=right]:sm:max-w-xl overflow-y-auto border-s-[1.5px] border-border bg-card p-0"
       >
-        {loading || !unit ? (
+        {loading ? (
           <div className="space-y-4 p-6">
             <div className="h-8 w-48 animate-pulse rounded-xl bg-secondary" />
             <div className="h-36 animate-pulse rounded-2xl bg-secondary" />
             <div className="h-44 animate-pulse rounded-2xl bg-secondary" />
+          </div>
+        ) : !unit ? (
+          <div className="flex flex-col items-center justify-center gap-4 p-8 text-center">
+            <SheetHeader className="text-center">
+              <SheetTitle className="font-display text-lg font-extrabold text-foreground">
+                {errorMsg ?? t("units.notFound")}
+              </SheetTitle>
+              <SheetDescription className="text-xs text-muted-foreground">
+                {t("units.notFoundDesc")}
+              </SheetDescription>
+            </SheetHeader>
+            <button
+              type="button"
+              onClick={() => {
+                setActionPanel("none");
+                setUnit(null);
+                setErrorMsg(null);
+                onClose();
+              }}
+              className="bento-pill bento-press min-h-11 cursor-pointer rounded-xl bg-mint px-5 font-display text-sm font-extrabold text-[#141413]"
+            >
+              {t("common.close")}
+            </button>
           </div>
         ) : (
           <>

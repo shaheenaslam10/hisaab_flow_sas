@@ -3,6 +3,7 @@ import { ApiError } from "@/lib/api";
 import { writeAuditLog } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { formatDecimal } from "@/lib/ledger";
+import { getPktMonthWindow } from "@/lib/pkt-time";
 import type { WorkspaceAccessContext } from "@/lib/rbac";
 
 const ZERO = new Prisma.Decimal(0);
@@ -24,24 +25,23 @@ export interface CategoryBudgetItemDTO {
   status: BudgetStatus;
 }
 
-export function getMonthWindow(refDate: Date = new Date()): {
+export function getMonthWindow(
+  refDate: Date = new Date(),
+  monthParam?: string | null
+): {
   start: Date;
   end: Date;
 } {
-  const start = new Date(
-    Date.UTC(refDate.getUTCFullYear(), refDate.getUTCMonth(), 1, 0, 0, 0, 0)
-  );
-  const end = new Date(
-    Date.UTC(refDate.getUTCFullYear(), refDate.getUTCMonth() + 1, 1, 0, 0, 0, 0)
-  );
+  const { start, end } = getPktMonthWindow(refDate, monthParam);
   return { start, end };
 }
 
 export async function listCategoryBudgets(
   workspaceId: string,
-  refDate: Date = new Date()
+  refDate: Date = new Date(),
+  monthParam?: string | null
 ): Promise<CategoryBudgetItemDTO[]> {
-  const { start, end } = getMonthWindow(refDate);
+  const { start, end } = getMonthWindow(refDate, monthParam);
 
   const [budgets, spentGroups] = await Promise.all([
     db.categoryBudget.findMany({

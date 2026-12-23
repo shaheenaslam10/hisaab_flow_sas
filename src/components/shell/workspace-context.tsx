@@ -11,8 +11,10 @@ import type {
   WalletBalanceItem,
 } from "@/lib/ledger-types";
 import {
+  clearOfflineMetaCaches,
   isBrowserOffline,
   saveWorkspaceMetaCache,
+  setOfflineQueueUser,
 } from "@/lib/offline-queue";
 import type {
   AuthenticatedUserDTO,
@@ -77,6 +79,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       fetchedWorkspaces: WorkspaceItemDTO[]
     ) => {
       if (!user) {
+        setOfflineQueueUser(null);
         setCurrentUser(null);
         setWorkspaces([]);
         setActiveWorkspaceIdState(null);
@@ -84,6 +87,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      setOfflineQueueUser(user.id);
       setCurrentUser(user);
       setWorkspaces(fetchedWorkspaces);
 
@@ -256,6 +260,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     if (typeof window !== "undefined") {
       window.localStorage.removeItem(ACTIVE_WS_STORAGE_KEY);
     }
+    clearOfflineMetaCaches();
+    setOfflineQueueUser(null);
     setCurrentUser(null);
     setWorkspaces([]);
     setActiveWorkspaceIdState(null);

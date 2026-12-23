@@ -2,7 +2,7 @@ import { z } from "zod";
 import { apiSuccess, handleApiError } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { createSalesInvoice, listSalesInvoices } from "@/lib/invoices";
-import { toDecimal } from "@/lib/ledger";
+import { toDecimal, toQuantityDecimal } from "@/lib/ledger";
 import { requireWorkspaceRole } from "@/lib/rbac";
 
 const numericInput = z.union([z.string(), z.number()]);
@@ -83,7 +83,7 @@ export async function POST(
       items: input.items.map((item) => ({
         unitId: item.unitId ?? null,
         description: item.description,
-        quantity: toDecimal(item.quantity),
+        quantity: toQuantityDecimal(item.quantity),
         unitPrice: toDecimal(item.unitPrice),
       })),
       walletSplits: input.walletSplits.map((s) => ({
