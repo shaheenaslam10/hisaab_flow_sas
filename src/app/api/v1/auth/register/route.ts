@@ -11,6 +11,11 @@ import {
 } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitExceededResponse,
+} from "@/lib/rate-limit";
+import {
   applyTemplateCategoriesToWorkspace,
   parseTemplateCategoriesJson,
   seedDefaultCategories,
@@ -66,6 +71,15 @@ function defaultWorkspaceForTemplate(template: WorkspaceTemplate): {
 
 export async function POST(req: Request) {
   try {
+    const limit = checkRateLimit({
+      key: `register:${getClientIp(req)}`,
+      maxAttempts: 15,
+      windowMs: 10 * 60 * 1000,
+    });
+    if (!limit.allowed) {
+      return rateLimitExceededResponse(limit.retryAfterSeconds);
+    }
+
     const rawBody: unknown = await req.json();
     const input = registerSchema.parse(rawBody);
 

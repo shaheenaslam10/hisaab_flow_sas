@@ -693,6 +693,44 @@ export async function recordAssetEvent(
     throw new ApiError(400, "INVALID_AMOUNT", "Event amount cannot be negative");
   }
 
+  // Always verify referenced walletId / partyId belong to this workspace (even when amount === 0)
+  if (input.walletId) {
+    const validWallet = await db.wallet.findFirst({
+      where: {
+        id: input.walletId,
+        workspaceId,
+        isActive: true,
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+    if (!validWallet) {
+      throw new ApiError(
+        400,
+        "WALLET_NOT_FOUND",
+        "Selected wallet does not belong to this workspace"
+      );
+    }
+  }
+  if (input.partyId) {
+    const validParty = await db.party.findFirst({
+      where: {
+        id: input.partyId,
+        workspaceId,
+        isActive: true,
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+    if (!validParty) {
+      throw new ApiError(
+        400,
+        "PARTY_NOT_FOUND",
+        "Selected party does not belong to this workspace"
+      );
+    }
+  }
+
   const occurredAt = input.occurredAt ?? new Date();
   let validatedLines: Awaited<ReturnType<typeof validateTransactionLines>> = [];
 

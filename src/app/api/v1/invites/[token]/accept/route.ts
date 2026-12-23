@@ -2,6 +2,11 @@ import { z } from "zod";
 import { apiSuccess, handleApiError } from "@/lib/api";
 import { createSession, requireAuth, setSessionCookie } from "@/lib/auth";
 import { acceptWorkspaceInvite } from "@/lib/invites";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitExceededResponse,
+} from "@/lib/rate-limit";
 
 const acceptInviteSchema = z.object({
   mode: z.enum(["signup", "login"]).optional(),
@@ -17,6 +22,15 @@ export async function POST(
 ) {
   try {
     const { token } = await context.params;
+
+    const limit = checkRateLimit({
+      key: `invite-accept:${getClientIp(req)}:${token.slice(0, 24)}`,
+      maxAttempts: 10,
+      windowMs: 5 * 60 * 1000,
+    });
+    if (!limit.allowed) {
+      return rateLimitExceededResponse(limit.retryAfterSeconds);
+    }
 
     let authenticatedUserId: string | null = null;
     try {

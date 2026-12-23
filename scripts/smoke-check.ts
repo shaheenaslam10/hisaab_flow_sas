@@ -36,7 +36,8 @@ async function runSmokeChecks() {
     { formatBudgetNudgeCopy },
     { resolveHybridFixedAmount },
     { isAiEnabled },
-    { getPktMonthWindow, getPktStartOfDay },
+    { getPktMonthWindow, getPktStartOfDay, formatPktDateIso, formatPktDateCompact },
+    { checkRateLimit, resetRateLimitKey },
   ] = await Promise.all([
     import("../src/generated/prisma/client"),
     import("../src/lib/rbac"),
@@ -58,6 +59,7 @@ async function runSmokeChecks() {
     import("../src/lib/agreements"),
     import("../src/lib/features"),
     import("../src/lib/pkt-time"),
+    import("../src/lib/rate-limit"),
   ]);
 
   let passed = 0;
@@ -784,6 +786,30 @@ async function runSmokeChecks() {
     assert.equal(summary.totalCost, "1000.00");
     assert.equal(summary.netProfit, "500.00");
     assert.equal(summary.costLayerCount, 1);
+  });
+
+  // 15. Sprint 15: Sliding-Window Rate Limiter & Deterministic PKT Date Formatters
+  check("checkRateLimit enforces maxAttempts threshold, returns retryAfterSeconds, and resets cleanly", () => {
+    const k = "smoke-login-test";
+    resetRateLimitKey(k);
+    const t0 = 1_700_000_000_000;
+    for (let i = 0; i < 6; i += 1) {
+      const res = checkRateLimit({ key: k, maxAttempts: 6, windowMs: 60_000, now: t0 + i * 1000 });
+      assert.equal(res.allowed, true);
+    }
+    const blocked = checkRateLimit({ key: k, maxAttempts: 6, windowMs: 60_000, now: t0 + 10_000 });
+    assert.equal(blocked.allowed, false);
+    assert.ok(blocked.retryAfterSeconds > 0);
+    const afterWindow = checkRateLimit({ key: k, maxAttempts: 6, windowMs: 60_000, now: t0 + 61_000 });
+    assert.equal(afterWindow.allowed, true);
+    resetRateLimitKey(k);
+  });
+
+  check("formatPktDateIso and formatPktDateCompact format UTC midnight crossings in PKT (UTC+5)", () => {
+    assert.equal(formatPktDateIso("2026-12-31T20:30:00.000Z"), "2027-01-01");
+    assert.equal(formatPktDateIso("2026-12-22T19:30:00.000Z"), "2026-12-23");
+    assert.equal(formatPktDateCompact("2026-12-31T20:30:00.000Z"), "01 Jan 2027");
+    assert.equal(formatPktDateCompact("2026-12-22T19:30:00.000Z"), "23 Dec 2026");
   });
 
   console.log(`\nAll ${passed} smoke checks passed cleanly!`);

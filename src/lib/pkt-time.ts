@@ -83,3 +83,44 @@ export function parsePktDateRangeParam(
   const parsed = new Date(trimmed);
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
+
+/**
+ * Formats a Date or ISO timestamp as YYYY-MM-DD in PKT (UTC+5).
+ */
+export function formatPktDateIso(input: Date | string): string {
+  const date = typeof input === "string" ? new Date(input) : input;
+  if (Number.isNaN(date.getTime())) return typeof input === "string" ? input.slice(0, 10) : "";
+  const shifted = new Date(date.getTime() + PKT_OFFSET_MS);
+  const y = shifted.getUTCFullYear();
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(shifted.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+const SHORT_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+/**
+ * Deterministic PKT (UTC+5) "DD Mon YYYY" formatter (independent of OS/ICU timezone).
+ */
+export function formatPktDateCompact(input: Date | string): string {
+  const date = typeof input === "string" ? new Date(input) : input;
+  if (Number.isNaN(date.getTime())) return typeof input === "string" ? input : "";
+  const shifted = new Date(date.getTime() + PKT_OFFSET_MS);
+  const day = String(shifted.getUTCDate()).padStart(2, "0");
+  const mon = SHORT_MONTHS[shifted.getUTCMonth()];
+  const year = shifted.getUTCFullYear();
+  return `${day} ${mon} ${year}`;
+}

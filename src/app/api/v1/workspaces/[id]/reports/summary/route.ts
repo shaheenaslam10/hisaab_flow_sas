@@ -1,4 +1,4 @@
-import { apiSuccess, handleApiError } from "@/lib/api";
+import { ApiError, apiSuccess, handleApiError } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { requireWorkspaceRole } from "@/lib/rbac";
 import {
@@ -14,6 +14,13 @@ export async function GET(
     const { user } = await requireAuth(req);
     const { id: workspaceId } = await context.params;
     const access = await requireWorkspaceRole(user.id, workspaceId, "workspace:read");
+    if (access.isContributorScoped || access.isCustodianScoped) {
+      throw new ApiError(
+        403,
+        "INSUFFICIENT_PERMISSIONS",
+        "Workspace P&L reports are available to owners, partners, managers, and staff"
+      );
+    }
 
     const url = new URL(req.url);
     const from = parseDateRangeParam(url.searchParams.get("from"), false);

@@ -104,11 +104,12 @@ export function WorkLogDialog({
   const [pulledProfitNote, setPulledProfitNote] = React.useState<string | null>(null);
   const [periodFrom, setPeriodFrom] = React.useState(() => {
     const now = new Date();
-    return new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
   });
-  const [periodTo, setPeriodTo] = React.useState(() =>
-    new Date().toISOString().slice(0, 10)
-  );
+  const [periodTo, setPeriodTo] = React.useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  });
 
   const selectedAgreement =
     agreements.find((a) => a.id === (agreementId || agreements[0]?.id)) ?? null;

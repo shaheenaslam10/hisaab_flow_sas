@@ -8,7 +8,7 @@ import {
   type TransactionDTO,
 } from "@/lib/ledger";
 import type { WorkspaceAccessContext } from "@/lib/rbac";
-import { parsePktDateRangeParam } from "@/lib/pkt-time";
+import { formatPktDateIso, parsePktDateRangeParam } from "@/lib/pkt-time";
 import { isSyntheticCogsAdjustment } from "@/lib/units";
 import type {
   MemberSpendingItem,
@@ -67,7 +67,7 @@ export function buildTransactionsCsv(rows: TransactionDTO[]): string {
 
     lines.push(
       [
-        tx.occurredAt.slice(0, 10),
+        formatPktDateIso(tx.occurredAt),
         tx.kind,
         tx.status,
         tx.title,

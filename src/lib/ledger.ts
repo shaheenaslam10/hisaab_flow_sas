@@ -960,6 +960,107 @@ export async function voidAndReverseTransaction(
       },
     });
 
+    // If this transaction came from direct /units/[unitId]/sell (UNIT_SOLD), restore unit qty/status cleanly
+    if (existing.kind === "INCOME") {
+      const soldAudits = await tx.auditLog.findMany({
+        where: {
+          workspaceId: existing.workspaceId,
+          action: "UNIT_SOLD",
+          entityType: "Unit",
+        },
+        orderBy: { createdAt: "desc" },
+        take: 50,
+        select: { entityId: true, metadata: true },
+      });
+      const matchedSale = soldAudits.find((row) => {
+        if (!row.metadata || typeof row.metadata !== "object" || Array.isArray(row.metadata)) {
+          return false;
+        }
+        return (row.metadata as Record<string, unknown>).transactionId === existing.id;
+      });
+
+      if (matchedSale) {
+        const meta = matchedSale.metadata as Record<string, unknown>;
+        const qtySold = new Prisma.Decimal(
+          typeof meta.quantitySold === "string" || typeof meta.quantitySold === "number"
+            ? meta.quantitySold
+            : 1
+        );
+        const saleAmt = new Prisma.Decimal(
+          typeof meta.salePrice === "string" || typeof meta.salePrice === "number"
+            ? meta.salePrice
+            : existing.totalAmount
+        );
+
+        await tx.$queryRaw`SELECT id FROM \`Unit\` WHERE id = ${matchedSale.entityId} FOR UPDATE`;
+        const soldUnit = await tx.unit.findFirst({
+          where: {
+            id: matchedSale.entityId,
+            workspaceId: existing.workspaceId,
+            deletedAt: null,
+          },
+          select: {
+            id: true,
+            mode: true,
+            status: true,
+            quantity: true,
+            actualSalePrice: true,
+          },
+        });
+
+        if (soldUnit) {
+          const nextQty = soldUnit.quantity.plus(qtySold);
+          const nextStatus =
+            soldUnit.status === "SOLD"
+              ? soldUnit.mode === "PASS_THROUGH"
+                ? "BOOKED"
+                : "READY"
+              : soldUnit.status;
+          const nextSalePrice =
+            soldUnit.actualSalePrice !== null
+              ? soldUnit.actualSalePrice.minus(saleAmt).greaterThan(ZERO)
+                ? soldUnit.actualSalePrice.minus(saleAmt).toDecimalPlaces(2)
+                : null
+              : null;
+
+          // If partial STOCK sale created a synthetic negative COGS row on the same occurredAt, restore it
+          const syntheticCogs = await tx.unitCost.findFirst({
+            where: {
+              unitId: soldUnit.id,
+              workspaceId: existing.workspaceId,
+              label: { startsWith: "COGS allocated (" },
+              occurredAt: existing.occurredAt,
+              amount: { lt: ZERO },
+            },
+            select: { id: true, amount: true },
+          });
+          if (syntheticCogs) {
+            await tx.unitCost.create({
+              data: {
+                unitId: soldUnit.id,
+                workspaceId: existing.workspaceId,
+                costType: "OTHER",
+                label: `COGS restored (Void direct sale ${existing.id.slice(-6)})`,
+                amount: syntheticCogs.amount.abs(),
+                occurredAt: new Date(),
+                createdByUserId: access.userId,
+              },
+            });
+          }
+
+          await tx.unit.update({
+            where: { id: soldUnit.id },
+            data: {
+              quantity: nextQty,
+              status: nextStatus,
+              actualSalePrice: nextSalePrice,
+              ...(soldUnit.status === "SOLD" ? { soldAt: null } : {}),
+            },
+          });
+        }
+      }
+    }
+
     const reversal = await tx.transaction.create({
       data: {
         workspaceId: existing.workspaceId,

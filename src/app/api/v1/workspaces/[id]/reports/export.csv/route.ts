@@ -4,7 +4,7 @@ import {
   TransactionKind,
   TransactionStatus,
 } from "@/generated/prisma/client";
-import { handleApiError } from "@/lib/api";
+import { ApiError, handleApiError } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
@@ -13,6 +13,7 @@ import {
   TRANSACTION_INCLUDE,
   viewerScopeFromAccess,
 } from "@/lib/ledger";
+import { formatPktDateIso } from "@/lib/pkt-time";
 import { requireWorkspaceRole } from "@/lib/rbac";
 import { buildTransactionsCsv, parseDateRangeParam } from "@/lib/reports";
 
@@ -24,6 +25,13 @@ export async function GET(
     const { user } = await requireAuth(req);
     const { id: workspaceId } = await context.params;
     const access = await requireWorkspaceRole(user.id, workspaceId, "workspace:read");
+    if (access.isContributorScoped || access.isCustodianScoped) {
+      throw new ApiError(
+        403,
+        "INSUFFICIENT_PERMISSIONS",
+        "CSV ledger exports are available to workspace owners, managers, and staff"
+      );
+    }
 
     const url = new URL(req.url);
     const kindParam = url.searchParams.get("kind");
@@ -93,7 +101,7 @@ export async function GET(
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "")
       .slice(0, 40) || "ledger";
-    const todayTag = new Date().toISOString().slice(0, 10);
+    const todayTag = formatPktDateIso(new Date());
 
     return new NextResponse(csv, {
       status: 200,

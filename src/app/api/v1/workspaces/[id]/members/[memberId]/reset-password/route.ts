@@ -47,6 +47,34 @@ export async function POST(
       throw new ApiError(404, "MEMBER_NOT_FOUND", "Workspace member not found");
     }
 
+    // Prevent cross-tenant account takeover: only allow password reset for users belonging solely to this organization
+    const [otherTenantMembershipCount, otherOwnedTenantCount] = await Promise.all([
+      db.workspaceMember.count({
+        where: {
+          userId: targetMember.user.id,
+          deletedAt: null,
+          workspace: {
+            deletedAt: null,
+            tenantId: { not: access.workspace.tenantId },
+          },
+        },
+      }),
+      db.tenant.count({
+        where: {
+          ownerUserId: targetMember.user.id,
+          deletedAt: null,
+          id: { not: access.workspace.tenantId },
+        },
+      }),
+    ]);
+
+    if (otherTenantMembershipCount > 0 || otherOwnedTenantCount > 0) {
+      throw new ApiError(
+        403,
+        "MULTI_TENANT_USER_PROTECTED",
+        "This member also belongs to another organization and must change their own password from Settings."
+      );
+    }
 
     const passwordHash = await hashPassword(input.newPassword);
 

@@ -12,7 +12,7 @@ export async function POST(
   try {
     const { user } = await requireAuth(req);
     const { id: workspaceId } = await context.params;
-    await requireWorkspaceRole(user.id, workspaceId, "workspace:read");
+    const access = await requireWorkspaceRole(user.id, workspaceId, "workspace:read");
 
     const formData = await req.formData();
     const fileEntry = formData.get("file");
@@ -30,7 +30,30 @@ export async function POST(
         rawEntityType as AttachmentEntityType
       )
         ? (rawEntityType as AttachmentEntityType)
-        : "UNIT";
+        : access.isContributorScoped
+          ? "WORK_LOG"
+          : access.isCustodianScoped
+            ? "TRANSACTION"
+            : "UNIT";
+
+    if (
+      access.isContributorScoped &&
+      entityType !== "WORK_LOG" &&
+      entityType !== "TRANSACTION"
+    ) {
+      throw new ApiError(
+        403,
+        "FORBIDDEN",
+        "Contributors can only upload photos for work logs or receipts"
+      );
+    }
+    if (access.isCustodianScoped && entityType !== "TRANSACTION") {
+      throw new ApiError(
+        403,
+        "FORBIDDEN",
+        "Custodians can only upload receipt photos for their own transfers"
+      );
+    }
 
     const entityId =
       typeof rawEntityId === "string" && rawEntityId.trim().length > 0

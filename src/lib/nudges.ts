@@ -7,6 +7,7 @@ import {
   getWalletBalances,
   viewerScopeFromAccess,
 } from "@/lib/ledger";
+import { getPktStartOfDay } from "@/lib/pkt-time";
 import type { WorkspaceAccessContext } from "@/lib/rbac";
 import { listWorkspaceAssets, listWorkspaceSchedules } from "@/lib/schedules";
 import { listCategoryBudgets } from "@/lib/budgets";
@@ -159,12 +160,15 @@ export async function getWorkspaceSmartNudges(
   }
 
   // 2. Asset Maintenance & Lease Renewal Due (<= 14 days)
+  const startOfTodayPkt = getPktStartOfDay(now);
   for (const asset of assets) {
     if (!asset.isActive) continue;
 
     if (asset.isMaintenanceDueSoon && asset.nextMaintenanceDueAt) {
       const dueDate = new Date(asset.nextMaintenanceDueAt);
-      const daysUntil = Math.ceil((dueDate.getTime() - now.getTime()) / DAY_MS);
+      const daysUntil = Math.floor(
+        (getPktStartOfDay(dueDate).getTime() - startOfTodayPkt.getTime()) / DAY_MS
+      );
       nudges.push({
         id: `maint-${asset.id}`,
         type: "ASSET_MAINTENANCE_DUE",
@@ -190,7 +194,9 @@ export async function getWorkspaceSmartNudges(
 
     if (asset.isRenewalDueSoon && asset.leaseRenewalDueAt) {
       const renewDate = new Date(asset.leaseRenewalDueAt);
-      const daysUntil = Math.ceil((renewDate.getTime() - now.getTime()) / DAY_MS);
+      const daysUntil = Math.floor(
+        (getPktStartOfDay(renewDate).getTime() - startOfTodayPkt.getTime()) / DAY_MS
+      );
       nudges.push({
         id: `renew-${asset.id}`,
         type: "ASSET_MAINTENANCE_DUE",

@@ -1,5 +1,6 @@
 import type { SettlementDirection } from "@/generated/prisma/client";
 import type { KhattaEntryDTO } from "@/lib/khatta-types";
+import { formatPktDateCompact } from "@/lib/pkt-time";
 
 function formatRs(amount: string | number): string {
   const num = Math.abs(Number(amount) || 0);
@@ -10,13 +11,7 @@ function formatRs(amount: string | number): string {
 }
 
 function formatDateCompact(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  return formatPktDateCompact(iso);
 }
 
 export function sanitizeWhatsAppPhone(phone?: string | null): string {

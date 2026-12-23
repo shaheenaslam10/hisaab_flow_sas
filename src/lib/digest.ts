@@ -2,6 +2,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import type { AppLocale } from "@/lib/i18n";
 import { formatDecimal, getWalletBalances, getWhoOwesWhom } from "@/lib/ledger";
+import { formatPktDateCompact } from "@/lib/pkt-time";
 import { listCategoryBudgets } from "@/lib/budgets";
 import { listWorkspaceSchedules } from "@/lib/schedules";
 import { getWorkspaceInventorySignals } from "@/lib/units";
@@ -53,11 +54,7 @@ function formatRs(amount: string | number): string {
 export function formatMorningDigestWhatsApp(
   data: Omit<DailyDigestPayload, "whatsappText">
 ): string {
-  const dateLabel = new Date(data.generatedAt).toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  const dateLabel = formatPktDateCompact(data.generatedAt);
 
   if (data.locale === "ur") {
     const lines: string[] = [

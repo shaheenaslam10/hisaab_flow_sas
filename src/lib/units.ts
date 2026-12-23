@@ -452,6 +452,26 @@ export async function sellUnit(
     const resolvedCustomerId =
       input.customerPartyId ?? unit.customerPartyId ?? null;
 
+    // Always verify customerPartyId belongs to this workspace (even on full-cash sales)
+    if (resolvedCustomerId) {
+      const validCustomer = await tx.party.findFirst({
+        where: {
+          id: resolvedCustomerId,
+          workspaceId,
+          isActive: true,
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      if (!validCustomer) {
+        throw new ApiError(
+          400,
+          "PARTY_NOT_FOUND",
+          "Selected customer party does not belong to this workspace"
+        );
+      }
+    }
+
     if (creditDue.greaterThan(ZERO) && !resolvedCustomerId) {
       throw new ApiError(
         400,

@@ -1,6 +1,6 @@
 import { ApiError, apiSuccess, handleApiError } from "@/lib/api";
 import { writePlatformAudit } from "@/lib/platform-auth";
-import { saveAndroidRelease } from "@/lib/releases";
+import { MAX_APK_BYTES, saveAndroidRelease } from "@/lib/releases";
 import { requireSuperAdmin } from "@/lib/super-admin";
 
 export async function POST(req: Request) {
@@ -40,6 +40,14 @@ export async function POST(req: Request) {
       typeof rawNotes === "string" && rawNotes.trim().length > 0
         ? rawNotes.trim()
         : null;
+
+    if (fileEntry.size <= 0 || fileEntry.size > MAX_APK_BYTES) {
+      throw new ApiError(
+        400,
+        "APK_SIZE_INVALID",
+        "APK file size must be between 1 byte and 150MB"
+      );
+    }
 
     const arrayBuffer = await fileEntry.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);

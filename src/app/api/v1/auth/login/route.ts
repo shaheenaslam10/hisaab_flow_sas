@@ -8,6 +8,12 @@ import {
   verifyPassword,
 } from "@/lib/auth";
 import { db } from "@/lib/db";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitExceededResponse,
+  resetRateLimitKey,
+} from "@/lib/rate-limit";
 import { getUserWorkspaces } from "@/lib/workspace-queries";
 
 const loginSchema = z
@@ -32,6 +38,16 @@ export async function POST(req: Request) {
     const emailLookup = isEmail ? normalizeIdentifier(rawIdentifier) : null;
     const phoneLookup = !isEmail ? normalizePhone(rawIdentifier) : null;
 
+    const rateKey = `login:${getClientIp(req)}:${emailLookup ?? phoneLookup ?? "unknown"}`;
+    const limit = checkRateLimit({
+      key: rateKey,
+      maxAttempts: 6,
+      windowMs: 5 * 60 * 1000,
+    });
+    if (!limit.allowed) {
+      return rateLimitExceededResponse(limit.retryAfterSeconds);
+    }
+
     const user = await db.user.findFirst({
       where: {
         deletedAt: null,
@@ -51,6 +67,8 @@ export async function POST(req: Request) {
     if (!valid) {
       throw new ApiError(401, "INVALID_CREDENTIALS", "Invalid email/phone or password");
     }
+
+    resetRateLimitKey(rateKey);
 
     const { token, session } = await createSession(
       user.id,
