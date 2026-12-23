@@ -27,6 +27,7 @@ import type { AuditLogItemDTO } from "@/lib/khatta-types";
 import { formatShortDate } from "@/lib/ledger-types";
 import type { I18nKey } from "@/lib/i18n";
 import type { TenantPlanUsageDTO } from "@/lib/plan-limits";
+import { isAiEnabled } from "@/lib/features";
 import {
   resolveWorkspaceModules,
   type WorkspaceModules,
@@ -360,11 +361,13 @@ function PlanAndBackupSection() {
               usage.membersUsed,
               usage.maxMembers
             )}
-            {renderBar(
-              t("planUsage.aiQuota"),
-              usage.aiCallsUsed,
-              usage.aiMonthlyQuota
-            )}
+            {isAiEnabled()
+              ? renderBar(
+                  t("planUsage.aiQuota"),
+                  usage.aiCallsUsed,
+                  usage.aiMonthlyQuota
+                )
+              : null}
           </div>
         </section>
       ) : null}

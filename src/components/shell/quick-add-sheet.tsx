@@ -31,6 +31,7 @@ import { useWorkspace } from "@/components/shell/workspace-context";
 import { useLanguage } from "@/components/shell/language-context";
 import type { I18nKey } from "@/lib/i18n";
 import { getWorkspaceUiProfile } from "@/lib/workspace-modules";
+import { isAiEnabled } from "@/lib/features";
 import { compressImageToWebP } from "@/lib/image-compress";
 import {
   enqueueOfflineRequest,
@@ -961,7 +962,8 @@ function QuickAddPanel({
       </SheetHeader>
 
       <div className="overflow-y-auto px-5 py-4 space-y-4">
-        {/* Smart Fill Strip (Type Urdu/English, Speak, or Snap Receipt) */}
+        {/* Smart Fill Strip (Gated behind ENABLE_AI / NEXT_PUBLIC_ENABLE_AI — off by default) */}
+        {isAiEnabled() ? (
         <div className="rounded-2xl border-[1.5px] border-border bg-amber-soft/45 p-3 dark:bg-amber-soft/25">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 font-display text-xs font-extrabold text-foreground">
@@ -1042,6 +1044,7 @@ function QuickAddPanel({
             </button>
           </div>
         </div>
+        ) : null}
 
         {!activeConfig ? (
           <div className="space-y-3">

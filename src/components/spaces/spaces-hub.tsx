@@ -288,9 +288,19 @@ export function SpacesHub() {
       {/* Header */}
       <section className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-border bg-cobalt px-3 py-0.5 text-[11px] font-extrabold text-white">
-            <LayoutGrid className="size-3.5" />
-            <span>{t("nav.allSpaces")}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-border bg-cobalt px-3 py-0.5 text-[11px] font-extrabold text-white">
+              <LayoutGrid className="size-3.5" />
+              <span>{t("nav.allSpaces")}</span>
+            </div>
+            {totalAttention > 0 ? (
+              <span className="tabular-nums inline-flex items-center gap-1 rounded-full border-[1.5px] border-border bg-coral px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-[2px_2px_0px_var(--hf-shadow)]">
+                <AlertCircle className="size-3.5" />
+                <span>
+                  {totalAttention} {t("space.needsAttention")}
+                </span>
+              </span>
+            ) : null}
           </div>
           <h1 className="mt-2 font-display text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
             {t("space.hubTitle")}

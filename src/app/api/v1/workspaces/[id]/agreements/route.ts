@@ -10,10 +10,14 @@ import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatDecimal, toDecimal, viewerScopeFromAccess } from "@/lib/ledger";
 import { requireWorkspaceRole } from "@/lib/rbac";
-import { listAgreementSummaries } from "@/lib/agreements";
+import {
+  listAgreementSummaries,
+  resolveHybridFixedAmount,
+} from "@/lib/agreements";
 
 const createAgreementSchema = z.object({
   partyId: z.string().trim().min(1, "Select a party for this agreement"),
+  assetLeaseId: z.string().trim().min(1).nullable().optional(),
   title: z.string().trim().min(2, "Agreement title must be at least 2 characters").max(120),
   scopeLabel: z.string().trim().max(120).nullable().optional(),
   kind: z.nativeEnum(AgreementKind),
@@ -21,6 +25,8 @@ const createAgreementSchema = z.object({
   hasKharchaAccount: z.boolean().optional(),
   rateType: z.nativeEnum(AgreementRateType),
   fixedAmount: z.union([z.string(), z.number()]).nullable().optional(),
+  rentComponent: z.union([z.string(), z.number()]).nullable().optional(),
+  extraFixedComponent: z.union([z.string(), z.number()]).nullable().optional(),
   profitSharePct: z.union([z.string(), z.number()]).nullable().optional(),
   notes: z.string().trim().max(300).nullable().optional(),
 });
@@ -73,12 +79,53 @@ export async function POST(
       throw new ApiError(404, "PARTY_NOT_FOUND", "Selected party not found");
     }
 
-    const fixedAmount =
+    let resolvedAssetLeaseId: string | null = null;
+    if (input.assetLeaseId) {
+      const asset = await db.assetLease.findFirst({
+        where: { id: input.assetLeaseId, workspaceId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!asset) {
+        throw new ApiError(404, "ASSET_NOT_FOUND", "Selected vehicle/asset not found");
+      }
+      resolvedAssetLeaseId = asset.id;
+    }
+
+    const rawFixedAmount =
       input.fixedAmount !== undefined &&
       input.fixedAmount !== null &&
       input.fixedAmount !== ""
         ? toDecimal(input.fixedAmount)
         : null;
+
+    const rawRent =
+      input.rentComponent !== undefined &&
+      input.rentComponent !== null &&
+      input.rentComponent !== ""
+        ? toDecimal(input.rentComponent)
+        : null;
+
+    const rawExtra =
+      input.extraFixedComponent !== undefined &&
+      input.extraFixedComponent !== null &&
+      input.extraFixedComponent !== ""
+        ? toDecimal(input.extraFixedComponent)
+        : null;
+
+    if (
+      (rawRent !== null && rawRent.lessThan(0)) ||
+      (rawExtra !== null && rawExtra.lessThan(0)) ||
+      (rawFixedAmount !== null && rawFixedAmount.lessThan(0))
+    ) {
+      throw new ApiError(400, "INVALID_AMOUNT", "Fixed, rent, and extra amounts cannot be negative");
+    }
+
+    const { rentComponent, extraFixedComponent, fixedAmount } =
+      resolveHybridFixedAmount({
+        rentComponent: rawRent,
+        extraFixedComponent: rawExtra,
+        fixedAmount: rawFixedAmount,
+      });
 
     const profitSharePct =
       input.profitSharePct !== undefined &&
@@ -107,6 +154,7 @@ export async function POST(
         data: {
           workspaceId,
           partyId: input.partyId,
+          assetLeaseId: resolvedAssetLeaseId,
           title: input.title,
           scopeLabel: input.scopeLabel?.trim() || null,
           kind: input.kind,
@@ -114,6 +162,8 @@ export async function POST(
           hasKharchaAccount,
           rateType: input.rateType,
           fixedAmount,
+          rentComponent,
+          extraFixedComponent,
           profitSharePct,
           notes: input.notes?.trim() || null,
         },

@@ -78,8 +78,26 @@ export interface AssetLeaseItem {
   isRenewalDueSoon: boolean;
 }
 
+export interface VehicleLinkedAgreementItem {
+  agreementId: string;
+  title: string;
+  partyName: string;
+  settlementCycle: string;
+  rateType: string;
+  approvedLogCount: number;
+  driverIncome: string;
+}
+
+export interface VehiclePnlSummary {
+  driverIncomeTotal: string;
+  vehicleExpenseTotal: string;
+  netVehicleProfit: string;
+  linkedAgreements: VehicleLinkedAgreementItem[];
+}
+
 export interface AssetLeaseDetailItem extends AssetLeaseItem {
   events: AssetEventItem[];
+  vehiclePnl?: VehiclePnlSummary | null;
 }
 
 export type SmartNudgeType =

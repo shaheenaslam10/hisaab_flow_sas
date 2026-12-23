@@ -1137,6 +1137,7 @@ export function BentoDashboard() {
         invoice={previewInvoice}
         workspaceName={activeWorkspace.name}
         onClose={() => setPreviewInvoice(null)}
+        onVoided={(voided) => setPreviewInvoice(voided)}
       />
 
       <AddWalletDialog

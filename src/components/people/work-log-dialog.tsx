@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Camera, Check, X } from "lucide-react";
+import { Camera, Check, DownloadCloud, X } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -100,9 +100,75 @@ export function WorkLogDialog({
   } | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
+  const [pullingProfit, setPullingProfit] = React.useState(false);
+  const [pulledProfitNote, setPulledProfitNote] = React.useState<string | null>(null);
+  const [periodFrom, setPeriodFrom] = React.useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+  });
+  const [periodTo, setPeriodTo] = React.useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
 
   const selectedAgreement =
     agreements.find((a) => a.id === (agreementId || agreements[0]?.id)) ?? null;
+
+  const isPartnerPeriodSplit =
+    !isContributor &&
+    Boolean(
+      selectedAgreement &&
+        (selectedAgreement.rateType === "HYBRID_RENT_PLUS_SPLIT" ||
+          selectedAgreement.kind === "PARTNER_BRANCH_SPLIT")
+    );
+
+  const handlePullPeriodProfit = async () => {
+    setPullingProfit(true);
+    setErrorMsg(null);
+    setPulledProfitNote(null);
+    try {
+      const qs = new URLSearchParams();
+      if (periodFrom) qs.set("from", periodFrom);
+      if (periodTo) qs.set("to", periodTo);
+      const res = await fetch(
+        `/api/v1/workspaces/${workspaceId}/reports/summary?${qs.toString()}`,
+        { credentials: "include", cache: "no-store" }
+      );
+      const payload = (await res.json()) as {
+        data: {
+          unitsNetProfit: string | null;
+          netCashflow: string;
+          unitsSoldCount: number;
+        } | null;
+        error: { message: string } | null;
+      };
+      if (!res.ok || !payload.data) {
+        setErrorMsg(payload.error?.message ?? "Could not pull period net profit");
+        return;
+      }
+      const unitProfit =
+        payload.data.unitsNetProfit !== null
+          ? Number(payload.data.unitsNetProfit)
+          : null;
+      const cashflow = Number(payload.data.netCashflow) || 0;
+      const resolvedProfit = Math.max(
+        0,
+        unitProfit !== null && payload.data.unitsSoldCount > 0
+          ? unitProfit
+          : cashflow
+      );
+      setGrossAmount(resolvedProfit.toFixed(2));
+      setPulledProfitNote(
+        `${t("worklog.pulledFromPrefix")} (${periodFrom} → ${periodTo}): ${formatPKR(resolvedProfit)}`
+      );
+      if (!title.trim() && selectedAgreement) {
+        setTitle(`${selectedAgreement.title} (${periodFrom} to ${periodTo})`);
+      }
+    } catch {
+      setErrorMsg("Network error pulling period net profit");
+    } finally {
+      setPullingProfit(false);
+    }
+  };
 
   const calculatedPayable = computePreviewPayable(
     selectedAgreement,
@@ -281,6 +347,61 @@ export function WorkLogDialog({
               required
             />
           </div>
+
+          {isPartnerPeriodSplit ? (
+            <div className="space-y-2 rounded-2xl border-[1.5px] border-border/35 bg-amber-soft/45 p-3">
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="min-w-0 flex-1">
+                  <label
+                    htmlFor="wl-period-from"
+                    className="mb-1 block text-[11px] font-bold text-foreground"
+                  >
+                    {t("worklog.periodFrom")}
+                  </label>
+                  <input
+                    id="wl-period-from"
+                    type="date"
+                    value={periodFrom}
+                    onChange={(e) => setPeriodFrom(e.target.value)}
+                    className="min-h-10 w-full rounded-xl border border-border bg-card px-2.5 text-xs font-semibold text-foreground"
+                  />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <label
+                    htmlFor="wl-period-to"
+                    className="mb-1 block text-[11px] font-bold text-foreground"
+                  >
+                    {t("worklog.periodTo")}
+                  </label>
+                  <input
+                    id="wl-period-to"
+                    type="date"
+                    value={periodTo}
+                    onChange={(e) => setPeriodTo(e.target.value)}
+                    className="min-h-10 w-full rounded-xl border border-border bg-card px-2.5 text-xs font-semibold text-foreground"
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={pullingProfit}
+                  onClick={() => void handlePullPeriodProfit()}
+                  className="bento-pill bento-press inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl bg-cobalt px-3 text-xs font-extrabold text-white disabled:opacity-60"
+                >
+                  <DownloadCloud className="size-3.5" />
+                  <span>
+                    {pullingProfit
+                      ? t("worklog.pullingProfit")
+                      : t("worklog.pullProfitBtn")}
+                  </span>
+                </button>
+              </div>
+              {pulledProfitNote ? (
+                <p className="text-[11px] font-bold text-mint-strong">
+                  {pulledProfitNote}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
 
           <div className="grid grid-cols-3 gap-2.5">
             <div>

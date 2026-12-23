@@ -259,6 +259,105 @@ export function AssetDetailSheet({
                 </div>
               ) : null}
 
+              {/* Per-Vehicle P&L Card (Sprint 13) */}
+              {asset.assetType === "VEHICLE" && asset.vehiclePnl ? (() => {
+                const pnl = asset.vehiclePnl;
+                const netNum = Number(pnl.netVehicleProfit);
+                return (
+                  <section className="rounded-2xl border-[1.5px] border-border bg-card p-4 shadow-[2px_2px_0px_var(--hf-shadow)] space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-display text-sm font-extrabold text-foreground">
+                        {t("veh.pnlTitle")}
+                      </h3>
+                      <span
+                        dir="ltr"
+                        className={`tabular-nums rounded-full border border-border px-2.5 py-0.5 font-display text-xs font-extrabold ${
+                          netNum >= 0
+                            ? "bg-mint text-[#141413]"
+                            : "bg-coral text-white"
+                        }`}
+                      >
+                        {formatPKR(pnl.netVehicleProfit)}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 text-xs">
+                      <div className="rounded-xl border border-border/30 bg-mint/25 p-2.5">
+                        <span className="block text-[10px] font-bold text-muted-foreground">
+                          {t("veh.driverIncome")}
+                        </span>
+                        <strong
+                          dir="ltr"
+                          className="tabular-nums mt-0.5 block font-display text-sm font-extrabold text-foreground"
+                        >
+                          {formatPKR(pnl.driverIncomeTotal)}
+                        </strong>
+                      </div>
+                      <div className="rounded-xl border border-border/30 bg-coral/15 p-2.5">
+                        <span className="block text-[10px] font-bold text-muted-foreground">
+                          {t("veh.expenses")}
+                        </span>
+                        <strong
+                          dir="ltr"
+                          className="tabular-nums mt-0.5 block font-display text-sm font-extrabold text-coral-strong dark:text-coral"
+                        >
+                          {formatPKR(pnl.vehicleExpenseTotal)}
+                        </strong>
+                      </div>
+                      <div className="rounded-xl border border-border bg-secondary/70 p-2.5">
+                        <span className="block text-[10px] font-bold text-muted-foreground">
+                          {t("veh.netProfit")}
+                        </span>
+                        <strong
+                          dir="ltr"
+                          className={`tabular-nums mt-0.5 block font-display text-sm font-extrabold ${
+                            netNum >= 0 ? "text-mint-strong" : "text-coral-strong"
+                          }`}
+                        >
+                          {formatPKR(pnl.netVehicleProfit)}
+                        </strong>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5 border-t border-border/15 pt-2.5">
+                      <p className="text-[11px] font-extrabold text-muted-foreground">
+                        {t("veh.linkedDrivers")} ({pnl.linkedAgreements.length})
+                      </p>
+                      {pnl.linkedAgreements.length === 0 ? (
+                        <p className="text-xs text-muted-foreground">
+                          {t("veh.noDriversLinked")}
+                        </p>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {pnl.linkedAgreements.map((ag) => (
+                            <div
+                              key={ag.agreementId}
+                              className="flex items-center justify-between gap-2 rounded-xl bg-secondary/50 px-3 py-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate font-bold text-foreground">
+                                  {ag.partyName} — {ag.title}
+                                </p>
+                                <p className="text-[10px] text-muted-foreground">
+                                  {ag.settlementCycle} · {ag.approvedLogCount} log
+                                  {ag.approvedLogCount === 1 ? "" : "s"}
+                                </p>
+                              </div>
+                              <span
+                                dir="ltr"
+                                className="tabular-nums shrink-0 font-display font-extrabold text-mint-strong"
+                              >
+                                {formatPKR(ag.driverIncome)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </section>
+                );
+              })() : null}
+
               {/* Key Asset Metrics */}
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                 {Number(asset.depositAmount) > 0 ? (

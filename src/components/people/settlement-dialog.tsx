@@ -50,7 +50,7 @@ export function SettlementDialog({
   onSettled: () => void;
 }) {
   const { activeWorkspace } = useWorkspace();
-  const { t } = useLanguage();
+  const { locale, t } = useLanguage();
   const [preview, setPreview] = React.useState<SettlementPreviewData | null>(
     null
   );
@@ -61,6 +61,9 @@ export function SettlementDialog({
     approvedLogsTotal: string;
     kharchaDeducted: string;
     netPaidAmount: string;
+    rentComponent: string | null;
+    extraFixedComponent: string | null;
+    profitSharePct: string | null;
     direction: SettlementDirection;
     settledAt: string;
     notes: string | null;
@@ -197,6 +200,9 @@ export function SettlementDialog({
           approvedLogsTotal: payload.data.approvedLogsTotal,
           kharchaDeducted: payload.data.kharchaDeducted,
           netPaidAmount: payload.data.netPaidAmount,
+          rentComponent: preview.agreement.rentComponent ?? null,
+          extraFixedComponent: preview.agreement.extraFixedComponent ?? null,
+          profitSharePct: preview.agreement.profitSharePct ?? null,
           direction: payload.data.direction,
           settledAt: payload.data.settledAt,
           notes: notes.trim() || null,
@@ -280,6 +286,10 @@ export function SettlementDialog({
                 approvedLogsTotal: settledSlip.approvedLogsTotal,
                 kharchaDeducted: settledSlip.kharchaDeducted,
                 netPaidAmount: settledSlip.netPaidAmount,
+                rentComponent: settledSlip.rentComponent,
+                extraFixedComponent: settledSlip.extraFixedComponent,
+                profitSharePct: settledSlip.profitSharePct,
+                locale,
                 direction: settledSlip.direction,
                 settledAt: settledSlip.settledAt,
                 notes: settledSlip.notes,
@@ -380,6 +390,57 @@ export function SettlementDialog({
                 </p>
               </div>
             </div>
+
+            {/* Itemized Hybrid Partnership Breakdown (Rent + Extra Fixed + Profit Share) */}
+            {preview.agreement.rentComponent ||
+            preview.agreement.extraFixedComponent ? (() => {
+              const rentNum = Number(preview.agreement.rentComponent ?? "0") || 0;
+              const extraNum =
+                Number(preview.agreement.extraFixedComponent ?? "0") || 0;
+              const approvedNum = Number(preview.approvedLogsTotal) || 0;
+              const profitPortion = Math.max(
+                0,
+                Math.round((approvedNum - (rentNum + extraNum)) * 100) / 100
+              );
+              return (
+                <div className="rounded-2xl border-[1.5px] border-border/30 bg-mint/20 p-3 text-xs space-y-1">
+                  <p className="font-display text-xs font-extrabold text-foreground">
+                    {t("settle.hybridBreakdown")}
+                  </p>
+                  {rentNum > 0 ? (
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted-foreground">
+                        {t("settle.shopRentLine")}
+                      </span>
+                      <span dir="ltr" className="tabular-nums font-bold text-foreground">
+                        {formatPKR(rentNum)}
+                      </span>
+                    </div>
+                  ) : null}
+                  {extraNum > 0 ? (
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted-foreground">
+                        {t("settle.extraFixedLine")}
+                      </span>
+                      <span dir="ltr" className="tabular-nums font-bold text-foreground">
+                        {formatPKR(extraNum)}
+                      </span>
+                    </div>
+                  ) : null}
+                  <div className="flex items-center justify-between border-t border-border/15 pt-1">
+                    <span className="text-muted-foreground">
+                      {t("settle.profitShareLine")}
+                      {preview.agreement.profitSharePct
+                        ? ` (${Number(preview.agreement.profitSharePct)}%)`
+                        : ""}
+                    </span>
+                    <span dir="ltr" className="tabular-nums font-bold text-foreground">
+                      {formatPKR(profitPortion)}
+                    </span>
+                  </div>
+                </div>
+              );
+            })() : null}
 
             {/* Itemized Approved Unsettled Logs */}
             {preview.unsettledLogs.length > 0 ? (

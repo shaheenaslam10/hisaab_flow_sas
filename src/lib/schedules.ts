@@ -17,6 +17,8 @@ import type {
   AssetLeaseDetailItem,
   AssetLeaseItem,
   ScheduleItem,
+  VehicleLinkedAgreementItem,
+  VehiclePnlSummary,
 } from "@/lib/plan-types";
 
 const ZERO = new Prisma.Decimal(0);
@@ -425,6 +427,83 @@ export async function listWorkspaceAssets(
   return rows.map((r) => serializeAssetSummary(r, now));
 }
 
+/**
+ * Pure Decimal math helper computing Per-Vehicle P&L:
+ * Approved/Settled Driver Profit/Income (linked agreements)
+ *   - Operational Fuel/Repair/Maintenance Asset Events (excluding capital deposit)
+ *   = Net Vehicle Profit
+ */
+export function calculateVehiclePnl(
+  logs: Array<{
+    agreementId: string;
+    direction: "WORKSPACE_OWES_PARTY" | "PARTY_OWES_WORKSPACE";
+    payableAmount: Prisma.Decimal;
+  }>,
+  events: Array<{
+    eventType: AssetEventType;
+    amount: Prisma.Decimal;
+  }>,
+  agreementsMeta: Array<{
+    id: string;
+    title: string;
+    partyName: string;
+    settlementCycle: string;
+    rateType: string;
+  }>
+): VehiclePnlSummary {
+  const byAgreement = new Map<
+    string,
+    { count: number; netIncome: Prisma.Decimal }
+  >();
+  let driverIncomeTotal = ZERO;
+
+  for (const log of logs) {
+    const signed =
+      log.direction === "PARTY_OWES_WORKSPACE"
+        ? log.payableAmount
+        : log.payableAmount.neg();
+    driverIncomeTotal = driverIncomeTotal.plus(signed);
+    const curr = byAgreement.get(log.agreementId) ?? {
+      count: 0,
+      netIncome: ZERO,
+    };
+    curr.count += 1;
+    curr.netIncome = curr.netIncome.plus(signed);
+    byAgreement.set(log.agreementId, curr);
+  }
+
+  let vehicleExpenseTotal = ZERO;
+  for (const ev of events) {
+    // Capital purchase / pagri deposit is NOT an operating expense
+    if (ev.eventType === "PAGRI_DEPOSIT") continue;
+    vehicleExpenseTotal = vehicleExpenseTotal.plus(ev.amount);
+  }
+
+  const netVehicleProfit = driverIncomeTotal.minus(vehicleExpenseTotal);
+
+  const linkedAgreements: VehicleLinkedAgreementItem[] = agreementsMeta.map(
+    (ag) => {
+      const stat = byAgreement.get(ag.id);
+      return {
+        agreementId: ag.id,
+        title: ag.title,
+        partyName: ag.partyName,
+        settlementCycle: ag.settlementCycle,
+        rateType: ag.rateType,
+        approvedLogCount: stat?.count ?? 0,
+        driverIncome: formatDecimal(stat?.netIncome ?? ZERO),
+      };
+    }
+  );
+
+  return {
+    driverIncomeTotal: formatDecimal(driverIncomeTotal),
+    vehicleExpenseTotal: formatDecimal(vehicleExpenseTotal),
+    netVehicleProfit: formatDecimal(netVehicleProfit),
+    linkedAgreements,
+  };
+}
+
 export async function getAssetDetail(
   workspaceId: string,
   assetId: string
@@ -441,6 +520,21 @@ export async function getAssetDetail(
           createdBy: { select: { id: true, name: true } },
         },
         orderBy: [{ occurredAt: "desc" }, { createdAt: "desc" }],
+      },
+      agreements: {
+        where: { deletedAt: null },
+        include: {
+          party: { select: { id: true, name: true } },
+          workLogs: {
+            where: { status: { in: ["APPROVED", "SETTLED"] } },
+            select: {
+              agreementId: true,
+              direction: true,
+              payableAmount: true,
+            },
+          },
+        },
+        orderBy: { createdAt: "asc" },
       },
     },
   });
@@ -489,9 +583,28 @@ export async function getAssetDetail(
     photoUrls: photosByEvent.get(ev.id) ?? [],
   }));
 
+  const vehiclePnl =
+    asset.assetType === "VEHICLE"
+      ? calculateVehiclePnl(
+          asset.agreements.flatMap((ag) => ag.workLogs),
+          asset.events.map((ev) => ({
+            eventType: ev.eventType,
+            amount: ev.amount,
+          })),
+          asset.agreements.map((ag) => ({
+            id: ag.id,
+            title: ag.title,
+            partyName: ag.party.name,
+            settlementCycle: ag.settlementCycle,
+            rateType: ag.rateType,
+          }))
+        )
+      : null;
+
   return {
     ...summary,
     events,
+    vehiclePnl,
   };
 }
 

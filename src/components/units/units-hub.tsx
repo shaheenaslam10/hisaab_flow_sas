@@ -446,10 +446,15 @@ export function UnitsHub() {
                 <div className="min-w-0">
                   <p className="truncate font-display text-xs font-extrabold text-foreground">
                     {inv.invoiceNumber}
+                    {inv.status === "VOIDED" ? (
+                      <span className="ms-1.5 rounded-full bg-coral px-1.5 py-0.25 text-[9px] font-extrabold text-white">
+                        {t("inv.voidedBadge")}
+                      </span>
+                    ) : null}
                     {inv.customerName ? ` · ${inv.customerName}` : ""}
                   </p>
                   <p className="text-[11px] text-muted-foreground">
-                    {formatShortDate(inv.issuedAt)} · {inv.items.length} item
+                    {formatShortDate(inv.issuedAt, locale)} · {inv.items.length} item
                     {inv.items.length === 1 ? "" : "s"}
                   </p>
                 </div>
@@ -475,6 +480,7 @@ export function UnitsHub() {
         invoice={previewInvoice}
         workspaceName={activeWorkspace.name}
         onClose={() => setPreviewInvoice(null)}
+        onVoided={(voided) => setPreviewInvoice(voided)}
       />
 
       <NewUnitDialog

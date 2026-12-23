@@ -63,6 +63,32 @@ export function defaultLogTypeForAgreement(kind: AgreementKind): WorkLogType {
   return "WORK_PIECE";
 }
 
+export function resolveHybridFixedAmount(params: {
+  rentComponent?: Prisma.Decimal | null;
+  extraFixedComponent?: Prisma.Decimal | null;
+  fixedAmount?: Prisma.Decimal | null;
+}): {
+  rentComponent: Prisma.Decimal | null;
+  extraFixedComponent: Prisma.Decimal | null;
+  fixedAmount: Prisma.Decimal | null;
+} {
+  const rent = params.rentComponent ?? null;
+  const extra = params.extraFixedComponent ?? null;
+  if (rent !== null || extra !== null) {
+    const total = (rent ?? ZERO).plus(extra ?? ZERO).toDecimalPlaces(2);
+    return {
+      rentComponent: rent ? rent.toDecimalPlaces(2) : null,
+      extraFixedComponent: extra ? extra.toDecimalPlaces(2) : null,
+      fixedAmount: total,
+    };
+  }
+  return {
+    rentComponent: null,
+    extraFixedComponent: null,
+    fixedAmount: params.fixedAmount ? params.fixedAmount.toDecimalPlaces(2) : null,
+  };
+}
+
 export function calculateWorkLogPayable(params: {
   rateType: AgreementRateType;
   fixedAmount: Prisma.Decimal | null;
@@ -194,6 +220,9 @@ export async function listAgreementSummaries(
       party: {
         select: { id: true, name: true, phone: true, type: true, linkedUserId: true },
       },
+      assetLease: {
+        select: { id: true, name: true },
+      },
     },
     orderBy: [{ isActive: "desc" }, { createdAt: "asc" }],
   });
@@ -250,6 +279,8 @@ export async function listAgreementSummaries(
       partyPhone: a.party.phone,
       partyType: a.party.type,
       linkedUserId: a.party.linkedUserId,
+      assetLeaseId: a.assetLeaseId ?? null,
+      assetLeaseName: a.assetLease?.name ?? null,
       title: a.title,
       scopeLabel: a.scopeLabel,
       kind: a.kind,
@@ -257,6 +288,10 @@ export async function listAgreementSummaries(
       hasKharchaAccount: a.hasKharchaAccount,
       rateType: a.rateType,
       fixedAmount: a.fixedAmount ? formatDecimal(a.fixedAmount) : null,
+      rentComponent: a.rentComponent ? formatDecimal(a.rentComponent) : null,
+      extraFixedComponent: a.extraFixedComponent
+        ? formatDecimal(a.extraFixedComponent)
+        : null,
       profitSharePct: a.profitSharePct ? formatDecimal(a.profitSharePct) : null,
       notes: a.notes,
       isActive: a.isActive,

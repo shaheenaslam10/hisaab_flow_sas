@@ -39,6 +39,7 @@ import {
   type WalletBalanceItem,
 } from "@/lib/ledger-types";
 import type { AgreementSummaryItem } from "@/lib/agreement-types";
+import type { AssetLeaseItem } from "@/lib/plan-types";
 import type { UnitSummaryItem } from "@/lib/unit-types";
 
 type AgreementFilter = "ALL" | "WORKERS" | "DRIVERS" | "PARTNERS";
@@ -95,16 +96,19 @@ function NewAgreementDialog({
   onOpenChange,
   workspaceId,
   parties,
+  vehicles,
   onCreated,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   workspaceId: string;
   parties: PartyBalanceItem[];
+  vehicles: AssetLeaseItem[];
   onCreated: () => void;
 }) {
   const { locale, t } = useLanguage();
   const [partyId, setPartyId] = React.useState("");
+  const [assetLeaseId, setAssetLeaseId] = React.useState("");
   const [title, setTitle] = React.useState("");
   const [scopeLabel, setScopeLabel] = React.useState("");
   const [kind, setKind] = React.useState<AgreementKind>("ASSOCIATED_TEAM");
@@ -112,10 +116,16 @@ function NewAgreementDialog({
   const [rateType, setRateType] = React.useState<AgreementRateType>("PER_PIECE");
   const [hasKharchaAccount, setHasKharchaAccount] = React.useState(true);
   const [fixedAmount, setFixedAmount] = React.useState("");
+  const [rentComponent, setRentComponent] = React.useState("");
+  const [extraFixedComponent, setExtraFixedComponent] = React.useState("");
   const [profitSharePct, setProfitSharePct] = React.useState("");
   const [notes, setNotes] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
+
+  const isHybridRate = rateType === "HYBRID_RENT_PLUS_SPLIT";
+  const combinedHybridFixed =
+    (Number(rentComponent) || 0) + (Number(extraFixedComponent) || 0);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -133,13 +143,18 @@ function NewAgreementDialog({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           partyId,
+          assetLeaseId: kind === "FLEET_DRIVER" && assetLeaseId ? assetLeaseId : null,
           title: title.trim(),
           scopeLabel: scopeLabel.trim() || null,
           kind,
           settlementCycle: cycle,
           hasKharchaAccount,
           rateType,
-          fixedAmount: fixedAmount.trim() || null,
+          fixedAmount: isHybridRate ? null : fixedAmount.trim() || null,
+          rentComponent: isHybridRate ? rentComponent.trim() || null : null,
+          extraFixedComponent: isHybridRate
+            ? extraFixedComponent.trim() || null
+            : null,
           profitSharePct: profitSharePct.trim() || null,
           notes: notes.trim() || null,
         }),
@@ -153,7 +168,10 @@ function NewAgreementDialog({
       }
       setTitle("");
       setScopeLabel("");
+      setAssetLeaseId("");
       setFixedAmount("");
+      setRentComponent("");
+      setExtraFixedComponent("");
       setProfitSharePct("");
       setNotes("");
       onCreated();
@@ -288,6 +306,37 @@ function NewAgreementDialog({
             </div>
           </div>
 
+          {kind === "FLEET_DRIVER" ? (
+            <div>
+              <label
+                htmlFor="agr-vehicle"
+                className="mb-1 block text-xs font-semibold text-foreground"
+              >
+                {t("veh.linkVehicleLabel")}
+              </label>
+              <select
+                id="agr-vehicle"
+                value={assetLeaseId}
+                onChange={(e) => {
+                  const vId = e.target.value;
+                  setAssetLeaseId(vId);
+                  const veh = vehicles.find((v) => v.id === vId);
+                  if (veh && !scopeLabel.trim()) {
+                    setScopeLabel(veh.name);
+                  }
+                }}
+                className="min-h-11 w-full rounded-xl border-[1.5px] border-border bg-background px-3 text-sm font-semibold text-foreground"
+              >
+                <option value="">{t("veh.noVehicleOpt")}</option>
+                {vehicles.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label
@@ -310,26 +359,28 @@ function NewAgreementDialog({
               </select>
             </div>
 
-            <div>
-              <label
-                htmlFor="agr-fixed"
-                className="mb-1 block text-xs font-semibold text-foreground"
-              >
-                {t("agr.fixedBase")}
-              </label>
-              <input
-                id="agr-fixed"
-                type="number"
-                inputMode="decimal"
-                step="any"
-                placeholder={t("common.optional")}
-                value={fixedAmount}
-                onChange={(e) => setFixedAmount(e.target.value)}
-                className="tabular-nums min-h-11 w-full rounded-xl border-[1.5px] border-border bg-background px-3 text-sm font-bold text-foreground"
-              />
-            </div>
+            {!isHybridRate ? (
+              <div>
+                <label
+                  htmlFor="agr-fixed"
+                  className="mb-1 block text-xs font-semibold text-foreground"
+                >
+                  {t("agr.fixedBase")}
+                </label>
+                <input
+                  id="agr-fixed"
+                  type="number"
+                  inputMode="decimal"
+                  step="any"
+                  placeholder={t("common.optional")}
+                  value={fixedAmount}
+                  onChange={(e) => setFixedAmount(e.target.value)}
+                  className="tabular-nums min-h-11 w-full rounded-xl border-[1.5px] border-border bg-background px-3 text-sm font-bold text-foreground"
+                />
+              </div>
+            ) : null}
 
-            <div>
+            <div className={isHybridRate ? "sm:col-span-2" : ""}>
               <label
                 htmlFor="agr-pct"
                 className="mb-1 block text-xs font-semibold text-foreground"
@@ -350,6 +401,59 @@ function NewAgreementDialog({
               />
             </div>
           </div>
+
+          {isHybridRate ? (
+            <div className="space-y-2.5 rounded-2xl border-[1.5px] border-border/35 bg-mint/20 p-3.5">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="agr-rent-comp"
+                    className="mb-1 block text-xs font-bold text-foreground"
+                  >
+                    {t("agr.rentComponentLabel")}
+                  </label>
+                  <input
+                    id="agr-rent-comp"
+                    type="number"
+                    inputMode="decimal"
+                    step="any"
+                    min="0"
+                    placeholder="45000"
+                    value={rentComponent}
+                    onChange={(e) => setRentComponent(e.target.value)}
+                    className="tabular-nums min-h-11 w-full rounded-xl border-[1.5px] border-border bg-card px-3 text-sm font-bold text-foreground"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="agr-extra-comp"
+                    className="mb-1 block text-xs font-bold text-foreground"
+                  >
+                    {t("agr.extraFixedLabel")}
+                  </label>
+                  <input
+                    id="agr-extra-comp"
+                    type="number"
+                    inputMode="decimal"
+                    step="any"
+                    min="0"
+                    placeholder="20000"
+                    value={extraFixedComponent}
+                    onChange={(e) => setExtraFixedComponent(e.target.value)}
+                    className="tabular-nums min-h-11 w-full rounded-xl border-[1.5px] border-border bg-card px-3 text-sm font-bold text-foreground"
+                  />
+                </div>
+              </div>
+              {combinedHybridFixed > 0 ? (
+                <p className="text-xs font-bold text-foreground">
+                  {t("agr.combinedFixedHint")}:{" "}
+                  <span dir="ltr" className="tabular-nums font-display">
+                    {formatPKR(combinedHybridFixed)}
+                  </span>
+                </p>
+              ) : null}
+            </div>
+          ) : null}
 
           <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl border-[1.5px] border-border bg-secondary/60 px-3.5 py-2">
             <div>
@@ -415,6 +519,7 @@ export function AgreementsHub() {
   const [parties, setParties] = React.useState<PartyBalanceItem[]>([]);
   const [wallets, setWallets] = React.useState<WalletBalanceItem[]>([]);
   const [units, setUnits] = React.useState<UnitSummaryItem[]>([]);
+  const [vehicles, setVehicles] = React.useState<AssetLeaseItem[]>([]);
   const [canManage, setCanManage] = React.useState(false);
   const [loadedKey, setLoadedKey] = React.useState<string | null>(null);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
@@ -449,8 +554,12 @@ export function AgreementsHub() {
         credentials: "include",
         cache: "no-store",
       }).then((r) => (r.ok ? r.json() : { data: [] })),
+      fetch(`/api/v1/workspaces/${workspaceId}/assets`, {
+        credentials: "include",
+        cache: "no-store",
+      }).then((r) => (r.ok ? r.json() : { data: [] })),
     ])
-      .then(([agrRes, pRes, wRes, uRes]) => {
+      .then(([agrRes, pRes, wRes, uRes, aRes]) => {
         if (cancelled) return;
         if (!agrRes.ok || !agrRes.body.data) {
           setErrorMsg(agrRes.body.error?.message ?? "Could not load agreements");
@@ -463,6 +572,8 @@ export function AgreementsHub() {
         setParties((pRes.data ?? []) as PartyBalanceItem[]);
         setWallets((wRes.data ?? []) as WalletBalanceItem[]);
         setUnits((uRes.data ?? []) as UnitSummaryItem[]);
+        const allAssets = (aRes.data ?? []) as AssetLeaseItem[];
+        setVehicles(allAssets.filter((a) => a.assetType === "VEHICLE" && a.isActive));
         setLoadedKey(fetchKey);
       })
       .catch(() => {
@@ -586,16 +697,43 @@ export function AgreementsHub() {
                   <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
                     <span className="rounded-lg bg-secondary px-2.5 py-1 font-semibold text-foreground">
                       {getRateTypeLabel(locale, agr.rateType)}
-                      {agr.fixedAmount ? (
+                      {agr.rentComponent || agr.extraFixedComponent ? (
+                        <>
+                          {" "}
+                          (
+                          {agr.rentComponent ? (
+                            <>
+                              {t("agr.rentShort")}{" "}
+                              <span dir="ltr">{formatPKR(agr.rentComponent)}</span>
+                            </>
+                          ) : null}
+                          {agr.rentComponent && agr.extraFixedComponent ? " + " : null}
+                          {agr.extraFixedComponent ? (
+                            <>
+                              {t("agr.extraShort")}{" "}
+                              <span dir="ltr">
+                                {formatPKR(agr.extraFixedComponent)}
+                              </span>
+                            </>
+                          ) : null}
+                          )
+                        </>
+                      ) : agr.fixedAmount ? (
                         <>
                           {" "}
                           (<span dir="ltr">{formatPKR(agr.fixedAmount)}</span>)
                         </>
                       ) : null}
                       {agr.profitSharePct
-                        ? ` ${Number(agr.profitSharePct)}%`
+                        ? ` · ${Number(agr.profitSharePct)}%`
                         : ""}
                     </span>
+                    {agr.assetLeaseName ? (
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-border/40 bg-cobalt/10 px-2.5 py-1 font-bold text-cobalt">
+                        <Truck className="size-3" />
+                        <span>{agr.assetLeaseName}</span>
+                      </span>
+                    ) : null}
                     {agr.unsettledApprovedCount > 0 ? (
                       <span className="tabular-nums rounded-lg border border-border bg-mint/40 px-2.5 py-1 font-bold text-foreground">
                         {agr.unsettledApprovedCount} {t("agr.approvedLogsBadge")}{" "}
@@ -673,6 +811,7 @@ export function AgreementsHub() {
         onOpenChange={setNewOpen}
         workspaceId={activeWorkspace.id}
         parties={parties}
+        vehicles={vehicles}
         onCreated={bumpDataRevision}
       />
 

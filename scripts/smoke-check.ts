@@ -10,7 +10,7 @@ async function runSmokeChecks() {
     { Prisma },
     { ROLE_HIERARCHY, hasRolePermission, canManageTargetRole },
     { parseLocalDraft },
-    { advanceDueDate },
+    { advanceDueDate, calculateVehiclePnl },
     { toDecimal, validateTransactionBalance },
     {
       detectImageMimeFromBytes,
@@ -26,9 +26,11 @@ async function runSmokeChecks() {
     { formatMorningDigestWhatsApp },
     { getWorkspaceUiProfile, normalizeWorkspaceTemplateForType },
     { unitCodePrefixForWorkspace, calculateProportionalBulkCogs },
-    { calculateInvoiceTotals },
+    { calculateInvoiceTotals, computeUnitVoidRestoration },
     { checkPlanLimit },
     { formatBudgetNudgeCopy },
+    { resolveHybridFixedAmount },
+    { isAiEnabled },
   ] = await Promise.all([
     import("../src/generated/prisma/client"),
     import("../src/lib/rbac"),
@@ -47,6 +49,8 @@ async function runSmokeChecks() {
     import("../src/lib/invoices"),
     import("../src/lib/plan-limits"),
     import("../src/lib/nudges"),
+    import("../src/lib/agreements"),
+    import("../src/lib/features"),
   ]);
 
   let passed = 0;
@@ -605,6 +609,104 @@ async function runSmokeChecks() {
     assert.ok(en.subtitle.includes("35,000"));
     assert.ok(ur.title.includes("تجاوز"));
     assert.ok(ur.subtitle.includes("42,000"));
+  });
+
+  // 13. Sprint 13: Zero-AI Flag, Per-Vehicle P&L, Hybrid Partnership & Invoice Void Restoration
+  check("isAiEnabled defaults to false and activates only when ENABLE_AI or NEXT_PUBLIC_ENABLE_AI is true", () => {
+    assert.equal(isAiEnabled({}), false);
+    assert.equal(isAiEnabled({ ENABLE_AI: "false" }), false);
+    assert.equal(isAiEnabled({ ENABLE_AI: "true" }), true);
+    assert.equal(isAiEnabled({ NEXT_PUBLIC_ENABLE_AI: "true" }), true);
+  });
+
+  check("calculateVehiclePnl computes driver income minus operating fuel/repair events (excluding capital deposit)", () => {
+    const pnl = calculateVehiclePnl(
+      [
+        { agreementId: "ag-1", direction: "PARTY_OWES_WORKSPACE", payableAmount: new Prisma.Decimal("18000") },
+        { agreementId: "ag-1", direction: "PARTY_OWES_WORKSPACE", payableAmount: new Prisma.Decimal("7000") },
+      ],
+      [
+        { eventType: "PAGRI_DEPOSIT", amount: new Prisma.Decimal("250000") }, // capital purchase excluded
+        { eventType: "MAINTENANCE", amount: new Prisma.Decimal("4500") },
+        { eventType: "OTHER", amount: new Prisma.Decimal("1500") },
+      ],
+      [{ id: "ag-1", title: "Loader Rickshaw #1", partyName: "Akram Driver", settlementCycle: "DAILY", rateType: "PERCENT_PROFIT" }]
+    );
+    assert.equal(pnl.driverIncomeTotal, "25000.00");
+    assert.equal(pnl.vehicleExpenseTotal, "6000.00");
+    assert.equal(pnl.netVehicleProfit, "19000.00");
+    assert.equal(pnl.linkedAgreements[0].approvedLogCount, 2);
+  });
+
+  check("resolveHybridFixedAmount sums rent + extraFixed & WhatsApp slip itemizes EN/UR breakdown", () => {
+    const res = resolveHybridFixedAmount({
+      rentComponent: new Prisma.Decimal("45000"),
+      extraFixedComponent: new Prisma.Decimal("20000"),
+      fixedAmount: null,
+    });
+    assert.equal(res.rentComponent?.toFixed(2), "45000.00");
+    assert.equal(res.extraFixedComponent?.toFixed(2), "20000.00");
+    assert.equal(res.fixedAmount?.toFixed(2), "65000.00");
+
+    const slipEn = formatSettlementSlipWhatsApp({
+      workspaceName: "Main Shop",
+      partyName: "Haji Saleem",
+      approvedLogsTotal: "105000.00",
+      kharchaDeducted: "0.00",
+      netPaidAmount: "105000.00",
+      rentComponent: "45000.00",
+      extraFixedComponent: "20000.00",
+      profitSharePct: "50.00",
+      locale: "en",
+      direction: "PARTY_PAID_WORKSPACE",
+      settledAt: "2026-12-23T10:00:00.000Z",
+    });
+    assert.ok(slipEn.includes("Shop Rent: Rs. 45,000"));
+    assert.ok(slipEn.includes("Extra Fixed Amount: Rs. 20,000"));
+    assert.ok(slipEn.includes("Profit Share (50%): Rs. 40,000"));
+
+    const slipUr = formatSettlementSlipWhatsApp({
+      workspaceName: "Main Shop",
+      partyName: "Haji Saleem",
+      approvedLogsTotal: "105000.00",
+      kharchaDeducted: "0.00",
+      netPaidAmount: "105000.00",
+      rentComponent: "45000.00",
+      extraFixedComponent: "20000.00",
+      profitSharePct: "50.00",
+      locale: "ur",
+      direction: "PARTY_PAID_WORKSPACE",
+      settledAt: "2026-12-23T10:00:00.000Z",
+    });
+    assert.ok(slipUr.includes("دکان کرایہ حصہ"));
+    assert.ok(slipUr.includes("اضافی مقررہ رقم"));
+    assert.ok(slipUr.includes("منافع کا حصہ (50%)"));
+  });
+
+  check("computeUnitVoidRestoration restores STOCK qty and reverts SOLD REFURBISH/PASS_THROUGH statuses", () => {
+    const stockRestore = computeUnitVoidRestoration({
+      mode: "STOCK",
+      currentStatus: "READY",
+      currentQuantity: new Prisma.Decimal("8"),
+      currentActualSalePrice: new Prisma.Decimal("37000"),
+      itemQuantity: new Prisma.Decimal("2"),
+      itemLineTotal: new Prisma.Decimal("37000"),
+    });
+    assert.equal(stockRestore.nextQuantity.toFixed(2), "10.00");
+    assert.equal(stockRestore.nextStatus, "READY");
+    assert.equal(stockRestore.nextActualSalePrice, null);
+
+    const ptRestore = computeUnitVoidRestoration({
+      mode: "PASS_THROUGH",
+      currentStatus: "SOLD",
+      currentQuantity: new Prisma.Decimal("0"),
+      currentActualSalePrice: new Prisma.Decimal("24000"),
+      itemQuantity: new Prisma.Decimal("1"),
+      itemLineTotal: new Prisma.Decimal("24000"),
+    });
+    assert.equal(ptRestore.nextQuantity.toFixed(2), "1.00");
+    assert.equal(ptRestore.nextStatus, "BOOKED");
+    assert.equal(ptRestore.clearSoldAt, true);
   });
 
   console.log(`\nAll ${passed} smoke checks passed cleanly!`);

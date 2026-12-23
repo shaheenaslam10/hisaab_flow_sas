@@ -104,6 +104,9 @@ export interface SalesInvoiceDTO {
   id: string;
   workspaceId: string;
   invoiceNumber: string;
+  status: string;
+  voidedAt: string | null;
+  voidReason: string | null;
   partyId: string | null;
   customerName: string | null;
   customerPhone: string | null;
@@ -150,6 +153,9 @@ export function serializeSalesInvoice(
     id: inv.id,
     workspaceId: inv.workspaceId,
     invoiceNumber: inv.invoiceNumber,
+    status: inv.status,
+    voidedAt: inv.voidedAt ? inv.voidedAt.toISOString() : null,
+    voidReason: inv.voidReason ?? null,
     partyId: inv.partyId,
     customerName: inv.customerName ?? inv.party?.name ?? null,
     customerPhone: inv.customerPhone ?? inv.party?.phone ?? null,
@@ -502,4 +508,234 @@ export async function getSalesInvoiceById(
     throw new ApiError(404, "INVOICE_NOT_FOUND", "Invoice not found");
   }
   return serializeSalesInvoice(row, access.canViewProfit);
+}
+
+/**
+ * Pure helper computing unit restoration fields when voiding a SalesInvoice line.
+ */
+export function computeUnitVoidRestoration(params: {
+  mode: "STOCK" | "REFURBISH" | "MANUFACTURED" | "PASS_THROUGH" | "RAW_MATERIAL";
+  currentStatus: UnitStatus;
+  currentQuantity: Prisma.Decimal;
+  currentActualSalePrice: Prisma.Decimal | null;
+  itemQuantity: Prisma.Decimal;
+  itemLineTotal: Prisma.Decimal;
+}): {
+  nextQuantity: Prisma.Decimal;
+  nextStatus: UnitStatus;
+  nextActualSalePrice: Prisma.Decimal | null;
+  clearSoldAt: boolean;
+} {
+  const nextQuantity = params.currentQuantity.plus(params.itemQuantity);
+  const nextStatus: UnitStatus =
+    params.currentStatus === "SOLD"
+      ? params.mode === "PASS_THROUGH"
+        ? "BOOKED"
+        : "READY"
+      : params.currentStatus;
+
+  let nextActualSalePrice: Prisma.Decimal | null = params.currentActualSalePrice;
+  if (params.currentActualSalePrice !== null) {
+    const reduced = params.currentActualSalePrice.minus(params.itemLineTotal);
+    nextActualSalePrice = reduced.greaterThan(ZERO)
+      ? reduced.toDecimalPlaces(2)
+      : null;
+  }
+
+  return {
+    nextQuantity,
+    nextStatus,
+    nextActualSalePrice,
+    clearSoldAt: params.currentStatus === "SOLD",
+  };
+}
+
+/**
+ * Atomically voids a SalesInvoice:
+ * - Blocks double-void with 400 ALREADY_VOIDED
+ * - Reverses the linked double-entry SALE transaction (wallets + customer udhaar)
+ * - Restores STOCK quantities, proportional lot COGS, and reverts SOLD units
+ * - Marks invoice status = VOIDED and writes an immutable AuditLog
+ */
+export async function voidSalesInvoice(
+  access: WorkspaceAccessContext,
+  invoiceId: string,
+  reason?: string
+): Promise<SalesInvoiceDTO> {
+  const workspaceId = access.workspace.id;
+  const trimmedReason = reason?.trim() || null;
+
+  const updated = await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM \`SalesInvoice\` WHERE id = ${invoiceId} FOR UPDATE`;
+
+    const invoice = await tx.salesInvoice.findFirst({
+      where: { id: invoiceId, workspaceId },
+      include: {
+        ...INVOICE_INCLUDE,
+        transaction: {
+          include: {
+            lines: true,
+            reversedBy: { select: { id: true } },
+          },
+        },
+      },
+    });
+
+    if (!invoice) {
+      throw new ApiError(404, "INVOICE_NOT_FOUND", "Invoice not found");
+    }
+
+    if (invoice.status === "VOIDED") {
+      throw new ApiError(
+        400,
+        "ALREADY_VOIDED",
+        `Invoice ${invoice.invoiceNumber} has already been voided`
+      );
+    }
+
+    // 1. Reverse linked SALE transaction if still POSTED
+    let reversalTxId: string | null = null;
+    if (invoice.transactionId) {
+      await tx.$queryRaw`SELECT id FROM \`Transaction\` WHERE id = ${invoice.transactionId} FOR UPDATE`;
+      const linkedTx = await tx.transaction.findFirst({
+        where: { id: invoice.transactionId, workspaceId },
+        include: {
+          lines: true,
+          reversedBy: { select: { id: true } },
+        },
+      });
+
+      if (linkedTx && linkedTx.status === "POSTED" && !linkedTx.reversedBy) {
+        await tx.transaction.update({
+          where: { id: linkedTx.id },
+          data: { status: "VOIDED" },
+        });
+
+        const reversal = await tx.transaction.create({
+          data: {
+            workspaceId,
+            kind: "ADJUSTMENT",
+            status: "POSTED",
+            totalAmount: linkedTx.totalAmount,
+            occurredAt: new Date(),
+            title: `Reversal: ${linkedTx.title}`,
+            notes: trimmedReason ?? `Voided invoice ${invoice.invoiceNumber}`,
+            categoryId: linkedTx.categoryId,
+            partyId: linkedTx.partyId,
+            createdByUserId: access.userId,
+            approvedByUserId: access.userId,
+            approvedAt: new Date(),
+            reversesTransactionId: linkedTx.id,
+            lines: {
+              create: linkedTx.lines.map((line) => ({
+                walletId: line.walletId,
+                partyId: line.partyId,
+                amountDelta: line.amountDelta.neg(),
+                lineNote: line.lineNote
+                  ? `Void ${invoice.invoiceNumber}: ${line.lineNote}`
+                  : `Void reversal for ${invoice.invoiceNumber}`,
+              })),
+            },
+          },
+          select: { id: true },
+        });
+        reversalTxId = reversal.id;
+      }
+    }
+
+    // 2. Restore stock quantities, proportional lot COGS, and unit statuses
+    const restoredUnits: string[] = [];
+    for (const item of invoice.items) {
+      if (!item.unitId) continue;
+
+      await tx.$queryRaw`SELECT id FROM \`Unit\` WHERE id = ${item.unitId} FOR UPDATE`;
+      const unit = await tx.unit.findFirst({
+        where: { id: item.unitId, workspaceId, deletedAt: null },
+        include: {
+          costs: {
+            where: {
+              label: { startsWith: `COGS allocated (${invoice.invoiceNumber}:` },
+            },
+            select: { id: true, amount: true },
+          },
+        },
+      });
+      if (!unit) continue;
+
+      const restoration = computeUnitVoidRestoration({
+        mode: unit.mode,
+        currentStatus: unit.status,
+        currentQuantity: unit.quantity,
+        currentActualSalePrice: unit.actualSalePrice,
+        itemQuantity: item.quantity,
+        itemLineTotal: item.lineTotal,
+      });
+
+      // Restore proportional lot cost ONLY for negative COGS allocations recorded by this invoice
+      if (unit.costs.length > 0) {
+        const allocatedCogsAbs = unit.costs.reduce(
+          (sum, c) => sum.plus(c.amount.abs()),
+          ZERO
+        );
+        if (allocatedCogsAbs.greaterThan(ZERO)) {
+          await tx.unitCost.create({
+            data: {
+              unitId: unit.id,
+              workspaceId,
+              costType: "OTHER",
+              label: `COGS restored (Void ${invoice.invoiceNumber})`,
+              amount: allocatedCogsAbs,
+              occurredAt: new Date(),
+              createdByUserId: access.userId,
+            },
+          });
+        }
+      }
+
+      await tx.unit.update({
+        where: { id: unit.id },
+        data: {
+          quantity: restoration.nextQuantity,
+          status: restoration.nextStatus,
+          actualSalePrice: restoration.nextActualSalePrice,
+          ...(restoration.clearSoldAt ? { soldAt: null } : {}),
+        },
+      });
+      restoredUnits.push(unit.code);
+    }
+
+    // 3. Mark invoice VOIDED
+    const voidedInvoice = await tx.salesInvoice.update({
+      where: { id: invoice.id },
+      data: {
+        status: "VOIDED",
+        voidedAt: new Date(),
+        voidReason: trimmedReason,
+      },
+      include: INVOICE_INCLUDE,
+    });
+
+    await writeAuditLog(
+      {
+        tenantId: access.workspace.tenantId,
+        workspaceId,
+        actorUserId: access.userId,
+        action: "INVOICE_VOIDED",
+        entityType: "SalesInvoice",
+        entityId: invoice.id,
+        metadata: {
+          invoiceNumber: invoice.invoiceNumber,
+          reversalTransactionId: reversalTxId,
+          restoredUnits,
+          totalAmount: formatDecimal(invoice.totalAmount),
+          reason: trimmedReason,
+        },
+      },
+      tx
+    );
+
+    return voidedInvoice;
+  });
+
+  return serializeSalesInvoice(updated, access.canViewProfit);
 }

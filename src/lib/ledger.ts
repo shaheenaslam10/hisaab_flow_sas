@@ -8,7 +8,10 @@ import {
 import { ApiError } from "@/lib/api";
 import { writeAuditLog } from "@/lib/audit";
 import { db } from "@/lib/db";
-import type { WorkspaceAccessContext } from "@/lib/rbac";
+import {
+  requireWorkspaceRole,
+  type WorkspaceAccessContext,
+} from "@/lib/rbac";
 
 const ZERO = new Prisma.Decimal(0);
 const MAX_MONEY_AMOUNT = new Prisma.Decimal("999999999999.99");
@@ -750,9 +753,75 @@ export async function voidAndReverseTransaction(
   access: WorkspaceAccessContext,
   txId: string,
   reason?: string
-): Promise<{ voided: TransactionDTO; reversal: TransactionDTO }> {
+): Promise<{
+  voided: TransactionDTO;
+  reversal: TransactionDTO;
+  counterpartVoidedId?: string;
+}> {
+  // Pre-check counterpart workspace permission if this is a paired cross-workspace transfer
+  const precheck = await db.transaction.findFirst({
+    where: { id: txId, workspaceId: access.workspace.id },
+    select: {
+      id: true,
+      linkedWorkspaceTransferId: true,
+      invoices: {
+        where: { status: { not: "VOIDED" } },
+        select: { id: true, invoiceNumber: true },
+        take: 1,
+      },
+    },
+  });
+
+  if (!precheck) {
+    throw new ApiError(404, "TRANSACTION_NOT_FOUND", "Transaction not found");
+  }
+
+  if (precheck.invoices.length > 0) {
+    throw new ApiError(
+      400,
+      "USE_INVOICE_VOID",
+      `This entry belongs to Invoice ${precheck.invoices[0].invoiceNumber}. Void the invoice directly so stock and balances reverse cleanly.`
+    );
+  }
+
+  let counterpartAccess: WorkspaceAccessContext | null = null;
+  let counterpartTxId: string | null = null;
+
+  if (precheck.linkedWorkspaceTransferId) {
+    const counterpart = await db.transaction.findFirst({
+      where: {
+        linkedWorkspaceTransferId: precheck.linkedWorkspaceTransferId,
+        id: { not: precheck.id },
+      },
+      select: { id: true, workspaceId: true, status: true },
+    });
+
+    if (counterpart && counterpart.status === "POSTED") {
+      try {
+        counterpartAccess = await requireWorkspaceRole(
+          access.userId,
+          counterpart.workspaceId,
+          "transactions:void"
+        );
+      } catch {
+        throw new ApiError(
+          403,
+          "COUNTERPART_VOID_FORBIDDEN",
+          "You need void permission in both linked workspaces to reverse this cross-workspace transfer"
+        );
+      }
+      counterpartTxId = counterpart.id;
+    }
+  }
+
   const result = await db.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM \`Transaction\` WHERE id = ${txId} FOR UPDATE`;
+    // Lock transactions in deterministic ID order to avoid deadlocks
+    const lockIds = counterpartTxId
+      ? [txId, counterpartTxId].sort()
+      : [txId];
+    for (const lockId of lockIds) {
+      await tx.$queryRaw`SELECT id FROM \`Transaction\` WHERE id = ${lockId} FOR UPDATE`;
+    }
 
     const existing = await tx.transaction.findFirst({
       where: {
@@ -806,6 +875,7 @@ export async function voidAndReverseTransaction(
         approvedByUserId: access.userId,
         approvedAt: new Date(),
         reversesTransactionId: existing.id,
+        linkedWorkspaceTransferId: existing.linkedWorkspaceTransferId,
         lines: {
           create: existing.lines.map((line) => ({
             walletId: line.walletId,
@@ -832,16 +902,91 @@ export async function voidAndReverseTransaction(
           reversalTransactionId: reversal.id,
           totalAmount: formatDecimal(existing.totalAmount),
           reason: reason ?? null,
+          linkedWorkspaceTransferId: existing.linkedWorkspaceTransferId ?? null,
         },
       },
       tx
     );
 
-    return { voided, reversal };
+    let pairedVoidedId: string | undefined;
+    if (counterpartTxId && counterpartAccess) {
+      const paired = await tx.transaction.findFirst({
+        where: {
+          id: counterpartTxId,
+          workspaceId: counterpartAccess.workspace.id,
+        },
+        include: {
+          lines: true,
+          reversedBy: { select: { id: true } },
+        },
+      });
+
+      if (paired && paired.status === "POSTED" && !paired.reversedBy) {
+        await tx.transaction.update({
+          where: { id: paired.id },
+          data: { status: "VOIDED" },
+        });
+
+        const pairedReversal = await tx.transaction.create({
+          data: {
+            workspaceId: paired.workspaceId,
+            kind: "ADJUSTMENT",
+            status: "POSTED",
+            totalAmount: paired.totalAmount,
+            occurredAt: new Date(),
+            title: `Reversal: ${paired.title}`,
+            notes:
+              reason?.trim() ||
+              `Paired cross-workspace reversal of ${existing.id}`,
+            categoryId: paired.categoryId,
+            partyId: paired.partyId,
+            createdByUserId: access.userId,
+            approvedByUserId: access.userId,
+            approvedAt: new Date(),
+            reversesTransactionId: paired.id,
+            linkedWorkspaceTransferId: paired.linkedWorkspaceTransferId,
+            lines: {
+              create: paired.lines.map((line) => ({
+                walletId: line.walletId,
+                partyId: line.partyId,
+                amountDelta: line.amountDelta.neg(),
+                lineNote: line.lineNote
+                  ? `Reversal: ${line.lineNote}`
+                  : "Paired cross-workspace void reversal",
+              })),
+            },
+          },
+          select: { id: true },
+        });
+
+        await writeAuditLog(
+          {
+            tenantId: counterpartAccess.workspace.tenantId,
+            workspaceId: counterpartAccess.workspace.id,
+            actorUserId: access.userId,
+            action: "CROSS_WORKSPACE_TRANSFER_VOIDED",
+            entityType: "Transaction",
+            entityId: paired.id,
+            metadata: {
+              reversalTransactionId: pairedReversal.id,
+              originTransactionId: existing.id,
+              totalAmount: formatDecimal(paired.totalAmount),
+              reason: reason ?? null,
+            },
+          },
+          tx
+        );
+
+        pairedVoidedId = paired.id;
+      }
+    }
+
+    return { voided, reversal, counterpartVoidedId: pairedVoidedId };
   });
 
   return {
     voided: serializeTransaction(result.voided),
     reversal: serializeTransaction(result.reversal),
+    counterpartVoidedId: result.counterpartVoidedId,
   };
 }

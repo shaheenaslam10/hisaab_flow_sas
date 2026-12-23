@@ -556,30 +556,35 @@ model Attachment {
 }
 
 model Agreement {
-  id                String            @id @default(cuid())
-  workspaceId       String
-  partyId           String
-  title             String @db.Text
-  scopeLabel        String? @db.Text
-  kind              AgreementKind
-  settlementCycle   SettlementCycle   @default(WEEKLY)
-  hasKharchaAccount Boolean           @default(false)
-  rateType          AgreementRateType
-  fixedAmount       Decimal?          @db.Decimal(14, 2)
-  profitSharePct    Decimal?          @db.Decimal(5, 2)
-  notes             String? @db.Text
-  isActive          Boolean           @default(true)
-  deletedAt         DateTime?
-  createdAt         DateTime          @default(now())
-  updatedAt         DateTime          @updatedAt
+  id                  String            @id @default(cuid())
+  workspaceId         String
+  partyId             String
+  assetLeaseId        String?
+  title               String @db.Text
+  scopeLabel          String? @db.Text
+  kind                AgreementKind
+  settlementCycle     SettlementCycle   @default(WEEKLY)
+  hasKharchaAccount   Boolean           @default(false)
+  rateType            AgreementRateType
+  fixedAmount         Decimal?          @db.Decimal(14, 2)
+  rentComponent       Decimal?          @db.Decimal(14, 2)
+  extraFixedComponent Decimal?          @db.Decimal(14, 2)
+  profitSharePct      Decimal?          @db.Decimal(5, 2)
+  notes               String? @db.Text
+  isActive            Boolean           @default(true)
+  deletedAt           DateTime?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
 
   workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   party       Party        @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  assetLease  AssetLease?  @relation(fields: [assetLeaseId], references: [id], onDelete: SetNull)
   workLogs    WorkLog[]
   settlements Settlement[]
 
   @@index([workspaceId, kind])
   @@index([partyId])
+  @@index([assetLeaseId])
 }
 
 model WorkLog {
@@ -713,6 +718,7 @@ model AssetLease {
   assignedParty Party?              @relation("AssetAssignee", fields: [assignedPartyId], references: [id], onDelete: SetNull)
   events        AssetEvent[]
   schedules     RecurringSchedule[]
+  agreements    Agreement[]
 
   @@index([workspaceId, assetType])
   @@index([nextMaintenanceDueAt])
@@ -800,9 +806,12 @@ model WorkspaceInvite {
 }
 
 model SalesInvoice {
-  id             String   @id @default(cuid())
+  id             String    @id @default(cuid())
   workspaceId    String
   invoiceNumber  String
+  status         String    @default("POSTED")
+  voidedAt       DateTime?
+  voidReason     String?   @db.Text
   partyId        String?
   customerName   String?
   customerPhone  String?

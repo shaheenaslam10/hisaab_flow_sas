@@ -17,6 +17,8 @@ export interface AgreementSummaryItem {
   partyPhone: string | null;
   partyType: PartyType;
   linkedUserId: string | null;
+  assetLeaseId: string | null;
+  assetLeaseName: string | null;
   title: string;
   scopeLabel: string | null;
   kind: AgreementKind;
@@ -24,6 +26,8 @@ export interface AgreementSummaryItem {
   hasKharchaAccount: boolean;
   rateType: AgreementRateType;
   fixedAmount: string | null;
+  rentComponent: string | null;
+  extraFixedComponent: string | null;
   profitSharePct: string | null;
   notes: string | null;
   isActive: boolean;

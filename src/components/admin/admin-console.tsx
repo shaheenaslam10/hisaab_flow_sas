@@ -42,6 +42,7 @@ import type {
 import type { AndroidReleaseMetadata } from "@/lib/releases";
 import type { TemplateCategorySeed } from "@/lib/template-seeds";
 import type { WorkspaceModules } from "@/lib/workspace-modules";
+import { isAiEnabled } from "@/lib/features";
 
 type AdminTab = "tenants" | "templates";
 
@@ -497,16 +498,20 @@ export function AdminConsole() {
 
         <div className="bento-card bg-mint p-4 text-[#141413]">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-extrabold">AI Calls Used</span>
+            <span className="text-xs font-extrabold">
+              {isAiEnabled() ? "AI Calls Used" : "AI Quota"}
+            </span>
             <Cpu className="size-4" />
           </div>
           <p className="tabular-nums mt-2 font-display text-3xl font-extrabold">
-            {overview?.kpis.totalAiCallsUsed ?? "—"}
+            {isAiEnabled() ? (overview?.kpis.totalAiCallsUsed ?? "—") : "Off"}
           </p>
           <p className="mt-1 text-[11px] font-bold text-[#141413]/75">
-            {overview
-              ? `PRO: ${overview.kpis.planBreakdown.PRO} · ENT: ${overview.kpis.planBreakdown.ENTERPRISE}`
-              : "Live Gemini usage"}
+            {isAiEnabled()
+              ? overview
+                ? `PRO: ${overview.kpis.planBreakdown.PRO} · ENT: ${overview.kpis.planBreakdown.ENTERPRISE}`
+                : "Live Gemini usage"
+              : "Inactive — AI disabled (ENABLE_AI=false)"}
           </p>
         </div>
       </div>

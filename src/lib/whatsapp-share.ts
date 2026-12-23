@@ -95,14 +95,23 @@ export function formatSettlementSlipWhatsApp(params: {
   kharchaDeducted: string;
   netPaidAmount: string;
   priorBalanceAmount?: string | null;
+  rentComponent?: string | null;
+  extraFixedComponent?: string | null;
+  profitSharePct?: string | null;
+  locale?: "en" | "ur";
   direction: SettlementDirection;
   settledAt: string;
   notes?: string | null;
 }): string {
+  const ur = params.locale === "ur";
   const dirLabel =
     params.direction === "WORKSPACE_PAID_PARTY"
-      ? "Paid to Party (Adaiygi)"
-      : "Received from Party (Vasooli)";
+      ? ur
+        ? "ادائیگی (پارٹی کو ادا کیا)"
+        : "Paid to Party (Adaiygi)"
+      : ur
+        ? "وصولی (پارٹی سے وصول کیا)"
+        : "Received from Party (Vasooli)";
 
   const approvedNum = Number(params.approvedLogsTotal) || 0;
   const kharchaNum = Number(params.kharchaDeducted) || 0;
@@ -112,27 +121,73 @@ export function formatSettlementSlipWhatsApp(params: {
       ? Number(params.priorBalanceAmount) || 0
       : Math.round((netNum - (approvedNum - kharchaNum)) * 100) / 100;
 
+  const rentNum = Number(params.rentComponent ?? "0") || 0;
+  const extraNum = Number(params.extraFixedComponent ?? "0") || 0;
+  const hasHybridBreakdown = rentNum > 0 || extraNum > 0;
+  const profitSharePortion = hasHybridBreakdown
+    ? Math.max(0, Math.round((approvedNum - (rentNum + extraNum)) * 100) / 100)
+    : 0;
+
+  const hybridLines: string[] = [];
+  if (hasHybridBreakdown) {
+    if (rentNum > 0) {
+      hybridLines.push(
+        ur
+          ? `  - دکان کرایہ حصہ: ${formatRs(rentNum)}`
+          : `  - Shop Rent: ${formatRs(rentNum)}`
+      );
+    }
+    if (extraNum > 0) {
+      hybridLines.push(
+        ur
+          ? `  - اضافی مقررہ رقم: ${formatRs(extraNum)}`
+          : `  - Extra Fixed Amount: ${formatRs(extraNum)}`
+      );
+    }
+    if (profitSharePortion > 0) {
+      const pctSuffix = params.profitSharePct
+        ? ` (${Number(params.profitSharePct)}%)`
+        : "";
+      hybridLines.push(
+        ur
+          ? `  - منافع کا حصہ${pctSuffix}: ${formatRs(profitSharePortion)}`
+          : `  - Profit Share${pctSuffix}: ${formatRs(profitSharePortion)}`
+      );
+    }
+  }
+
   const lines = [
-    `*${params.workspaceName} — Settlement Slip*`,
-    `Name: *${params.partyName}*`,
-    ...(params.agreementTitle ? [`Agreement: ${params.agreementTitle}`] : []),
-    `Date: ${formatDateCompact(params.settledAt)}`,
+    ur
+      ? `*${params.workspaceName} — حساب سلپ*`
+      : `*${params.workspaceName} — Settlement Slip*`,
+    ur ? `نام: *${params.partyName}*` : `Name: *${params.partyName}*`,
+    ...(params.agreementTitle
+      ? [ur ? `معاہدہ: ${params.agreementTitle}` : `Agreement: ${params.agreementTitle}`]
+      : []),
+    `${ur ? "تاریخ" : "Date"}: ${formatDateCompact(params.settledAt)}`,
     "",
-    `• Approved Work / Share: ${formatRs(params.approvedLogsTotal)}`,
+    ur
+      ? `• منظور شدہ کام / کل حصہ: ${formatRs(params.approvedLogsTotal)}`
+      : `• Approved Work / Share: ${formatRs(params.approvedLogsTotal)}`,
+    ...hybridLines,
     ...(Math.abs(computedPrior) > 0.01
       ? [
-          `• Previous Carried Balance: ${computedPrior >= 0 ? "+" : "-"}${formatRs(Math.abs(computedPrior))}`,
+          ur
+            ? `• سابقہ بقایا بیلنس: ${computedPrior >= 0 ? "+" : "-"}${formatRs(Math.abs(computedPrior))}`
+            : `• Previous Carried Balance: ${computedPrior >= 0 ? "+" : "-"}${formatRs(Math.abs(computedPrior))}`,
         ]
       : []),
-    `• Kharcha / Advance Deducted: ${formatRs(params.kharchaDeducted)}`,
+    ur
+      ? `• خرچہ / ایڈوانس کٹوتی: ${formatRs(params.kharchaDeducted)}`
+      : `• Kharcha / Advance Deducted: ${formatRs(params.kharchaDeducted)}`,
     `• *${dirLabel}: ${formatRs(params.netPaidAmount)}*`,
   ];
 
   if (params.notes) {
-    lines.push(`Note: ${params.notes}`);
+    lines.push(`${ur ? "نوٹ" : "Note"}: ${params.notes}`);
   }
 
-  lines.push("", "Shared via HisaabFlow");
+  lines.push("", ur ? "حساب فلو کے ذریعے شیئر کیا گیا" : "Shared via HisaabFlow");
   return lines.join("\n");
 }
 

@@ -3,6 +3,7 @@ import { ApiError, apiSuccess, handleApiError } from "@/lib/api";
 import { generateTransactionDraft } from "@/lib/ai-draft";
 import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { isAiEnabled } from "@/lib/features";
 import { requireWorkspaceRole } from "@/lib/rbac";
 
 const draftRequestSchema = z
@@ -22,6 +23,14 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    if (!isAiEnabled()) {
+      throw new ApiError(
+        503,
+        "FEATURE_DISABLED",
+        "AI features are currently disabled."
+      );
+    }
+
     const { user } = await requireAuth(req);
     const { id: workspaceId } = await context.params;
     const access = await requireWorkspaceRole(user.id, workspaceId, "workspace:read");

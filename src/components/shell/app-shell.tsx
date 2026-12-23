@@ -109,6 +109,7 @@ function WorkspaceSwitcherPill({
   const [balancesBySpace, setBalancesBySpace] = React.useState<
     Record<string, string>
   >({});
+  const [totalAttentionCount, setTotalAttentionCount] = React.useState<number>(0);
   const containerRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
@@ -136,7 +137,6 @@ function WorkspaceSwitcherPill({
   }, [open]);
 
   React.useEffect(() => {
-    if (!open) return;
     let cancelled = false;
     fetch("/api/v1/spaces/overview", {
       credentials: "include",
@@ -153,6 +153,13 @@ function WorkspaceSwitcherPill({
           nextMap[sp.id] = sp.walletBalance;
         }
         setBalancesBySpace(nextMap);
+        const combined = payload.data.combined as
+          | { totalPendingApprovals?: number; totalDueNudges?: number }
+          | undefined;
+        setTotalAttentionCount(
+          (combined?.totalPendingApprovals ?? 0) +
+            (combined?.totalDueNudges ?? 0)
+        );
       })
       .catch(() => {
         // Offline or network hiccup — keep cached or omit live balance silently
@@ -284,6 +291,15 @@ function WorkspaceSwitcherPill({
             {t(activeProfile.groupLabelKey)}
           </span>
         ) : null}
+        {totalAttentionCount > 0 ? (
+          <span
+            aria-label={`${totalAttentionCount} ${t("space.needsAttention")}`}
+            title={`${totalAttentionCount} ${t("space.needsAttention")}`}
+            className="tabular-nums inline-flex min-w-5 shrink-0 items-center justify-center rounded-full border border-border bg-coral px-1.5 py-0.5 font-display text-[10px] font-extrabold text-white"
+          >
+            {totalAttentionCount > 99 ? "99+" : totalAttentionCount}
+          </span>
+        ) : null}
         <ChevronDown
           className={`size-4 shrink-0 text-foreground transition-transform duration-150 ${
             open ? "rotate-180" : ""
@@ -328,6 +344,11 @@ function WorkspaceSwitcherPill({
                 {workspaces.length} {t("nav.allSpaces").toLowerCase()}
               </span>
             </span>
+            {totalAttentionCount > 0 ? (
+              <span className="tabular-nums inline-flex shrink-0 items-center justify-center rounded-full border border-border bg-coral px-2 py-0.5 font-display text-[10px] font-extrabold text-white">
+                {totalAttentionCount}
+              </span>
+            ) : null}
             {isAllSpacesRoute ? <Check className="size-4 shrink-0" /> : null}
           </Link>
 
